@@ -1,4 +1,4 @@
-"""Run with: python -m unittest test_preprocessing.py"""
+"""Run from the project root with: python python/test_preprocessing.py"""
 
 import tempfile
 import unittest

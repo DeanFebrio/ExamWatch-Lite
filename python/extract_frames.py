@@ -1,4 +1,4 @@
-"""Extract and label 1 FPS webcam frames for every subject in the OEP dataset."""
+"""Extract and label OEP frames: run python python/extract_frames.py from the project root."""
 
 import argparse
 import csv
