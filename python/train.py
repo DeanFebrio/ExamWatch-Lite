@@ -21,7 +21,7 @@ from PIL import Image, ImageOps
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
-from torchvision import models, transforms
+from torchvision import transforms
 from sklearn.metrics import (
     accuracy_score, auc, average_precision_score, confusion_matrix, f1_score,
     precision_recall_curve, precision_score, recall_score,
@@ -32,13 +32,20 @@ ACTORS = tuple(f"subject{i}" for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 20, 21, 22
 REAL_EXAM = tuple(f"subject{i}" for i in (10, 11, 12, 13, 14, 15, 16, 18, 19))
 LABELS = {"0": "outside_annotated_interval", "1": "inside_annotated_interval"}
 DEFAULT_CONFIG = {
-    "data_dir": "data", "output_dir": "runs/mobilenet_v3_small",
-    "image_size": 224, "batch_size": 32, "warmup_epochs": 3,
-    "finetune_epochs": 15, "patience": 4, "seed": 42,
+    "data_dir": "data", "output_dir": "runs/examwatch_cnn",
+    "image_size": 192, "batch_size": 64, "epochs": 50, "warmup_epochs": 3,
+    "patience": 10, "learning_rate": 2e-3, "weight_decay": 0.05,
+    "label_smoothing": 0.05, "seed": 42,
     "workers": 0 if os.name == "nt" else 2,
-    "weights_path": None, "resume_from": None,
+    "resume_from": None,
 }
-LEARNING_RATES = {"warmup_head": 1e-3, "finetune_head": 1e-4, "backbone": 1e-5}
+ARCHITECTURE = "examwatch_cnn"
+GRAD_CLIP_NORM = 2.0
+PAD_FILL = (124, 116, 104)  # NORMALIZE_MEAN x 255, so padded pixels normalize to about 0.
+# Fixed input scaling constants (ImageNet channel statistics). No weights are loaded:
+# the network is trained from random initialization.
+NORMALIZE_MEAN = (0.485, 0.456, 0.406)
+NORMALIZE_STD = (0.229, 0.224, 0.225)
 
 
 # %% Manifest validation and subject split
@@ -116,16 +123,22 @@ class SquarePad:
         side = max(width, height)
         left, top = (side - width) // 2, (side - height) // 2
         return ImageOps.expand(image, (left, top, side - width - left, side - height - top),
-                               fill=(124, 116, 104))
+                               fill=PAD_FILL)
 
 
 def image_transform(size, training=False):
-    steps = [SquarePad(), transforms.Resize((size, size), antialias=True)]
-    if training:
-        steps.append(transforms.ColorJitter(brightness=0.15, contrast=0.15, saturation=0.1))
-    return transforms.Compose(steps + [
-        transforms.ToTensor(),
-        transforms.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
+    normalize = [transforms.ToTensor(), transforms.Normalize(mean=NORMALIZE_MEAN, std=NORMALIZE_STD)]
+    if not training:
+        return transforms.Compose([SquarePad(), transforms.Resize((size, size), antialias=True)] + normalize)
+    # Train-only webcam augmentation; crop scale >= 0.8 keeps hands and phones near the edge.
+    return transforms.Compose([
+        SquarePad(),
+        transforms.RandomResizedCrop(size, scale=(0.8, 1.0), ratio=(0.9, 1.1), antialias=True),
+        transforms.RandomHorizontalFlip(),
+        transforms.RandomRotation(8, fill=PAD_FILL),
+        transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.2),
+    ] + normalize + [
+        transforms.RandomErasing(p=0.25, scale=(0.02, 0.1), ratio=(0.3, 3.3), value=0),
     ])
 
 
@@ -163,17 +176,109 @@ def make_loader(root, rows, config, training=False, generator=None):
 
 
 # %% Model and binary metrics
-def make_model(weights_path=None, resume=False):
+def conv_bn(in_ch, out_ch, kernel=1, stride=1, groups=1, activation=True):
+    layers = [nn.Conv2d(in_ch, out_ch, kernel, stride, kernel // 2, groups=groups, bias=False),
+              nn.BatchNorm2d(out_ch)]
+    if activation:
+        layers.append(nn.SiLU(inplace=True))
+    return nn.Sequential(*layers)
+
+
+class SqueezeExcite(nn.Module):
+    def __init__(self, channels, squeeze):
+        super().__init__()
+        self.reduce = nn.Conv2d(channels, squeeze, 1)
+        self.expand = nn.Conv2d(squeeze, channels, 1)
+        self.activation = nn.SiLU(inplace=True)
+
+    def forward(self, x):
+        scale = nn.functional.adaptive_avg_pool2d(x, 1)
+        scale = torch.sigmoid(self.expand(self.activation(self.reduce(scale))))
+        return x * scale
+
+
+class InvertedResidual(nn.Module):
+    """Optional 1x1 expand -> depthwise kxk -> optional SE -> linear 1x1 projection."""
+
+    def __init__(self, in_ch, out_ch, expand, kernel, stride, se):
+        super().__init__()
+        hidden = in_ch * expand
+        self.use_residual = stride == 1 and in_ch == out_ch
+        layers = [conv_bn(in_ch, hidden)] if expand != 1 else []
+        layers.append(conv_bn(hidden, hidden, kernel, stride, groups=hidden))
+        if se:
+            layers.append(SqueezeExcite(hidden, max(8, in_ch // 4)))
+        layers.append(nn.Conv2d(hidden, out_ch, 1, bias=False))
+        self.project_bn = nn.BatchNorm2d(out_ch)
+        layers.append(self.project_bn)
+        self.block = nn.Sequential(*layers)
+
+    def forward(self, x):
+        out = self.block(x)
+        return x + out if self.use_residual else out
+
+
+# (in, out, expand, kernel, stride, squeeze-excite); total stride 32 with the stem.
+BLOCKS = (
+    (16, 16, 1, 3, 2, False),
+    (16, 24, 4, 3, 2, False),
+    (24, 24, 4, 3, 1, False),
+    (24, 40, 4, 5, 2, True),
+    (40, 40, 4, 5, 1, True),
+    (40, 64, 4, 3, 1, True),
+    (64, 64, 4, 3, 1, True),
+    (64, 64, 4, 3, 1, True),
+    (64, 96, 4, 3, 2, True),
+    (96, 96, 4, 3, 1, True),
+    (96, 128, 6, 5, 1, True),
+)
+
+
+class ExamWatchNet(nn.Module):
+    """Compact inverted-residual CNN with one logit, trained from random initialization."""
+
+    def __init__(self, blocks=BLOCKS, head_channels=512, dropout=0.2):
+        super().__init__()
+        self.features = nn.Sequential(
+            conv_bn(3, blocks[0][0], 3, 2),
+            *(InvertedResidual(*spec) for spec in blocks),
+            conv_bn(blocks[-1][1], head_channels),
+        )
+        self.classifier = nn.Sequential(nn.Dropout(dropout), nn.Linear(head_channels, 1))
+        self._init_weights()
+
+    def _init_weights(self):
+        for module in self.modules():
+            if isinstance(module, nn.Conv2d):
+                nn.init.kaiming_normal_(module.weight, mode="fan_out", nonlinearity="relu")
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
+            elif isinstance(module, nn.BatchNorm2d):
+                nn.init.ones_(module.weight)
+                nn.init.zeros_(module.bias)
+            elif isinstance(module, nn.Linear):
+                nn.init.normal_(module.weight, 0, 0.01)
+                nn.init.zeros_(module.bias)
+        for module in self.modules():
+            if isinstance(module, InvertedResidual) and module.use_residual:
+                nn.init.zeros_(module.project_bn.weight)  # Each residual block starts as identity.
+
+    def forward(self, x):
+        x = nn.functional.adaptive_avg_pool2d(self.features(x), 1)
+        return self.classifier(torch.flatten(x, 1))
+
+
+def make_model():
     # ponytail: predictions use one frame; add temporal windows after evaluating this baseline.
-    weights = None if weights_path or resume else models.MobileNet_V3_Small_Weights.DEFAULT
-    model = models.mobilenet_v3_small(weights=weights)
-    if weights_path and not resume:
-        path = Path(weights_path)
-        if not path.is_file():
-            raise ValueError(f"Pretrained weights not found: {path}")
-        model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
-    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, 1)
-    return model
+    return ExamWatchNet()
+
+
+def learning_rate_at(step, total_steps, warmup_steps, base_lr, final_ratio=0.01):
+    """Linear warmup, then cosine decay to final_ratio * base_lr; a pure function of the step."""
+    if step < warmup_steps:
+        return base_lr * (step + 1) / warmup_steps
+    progress = min(1.0, (step - warmup_steps) / max(1, total_steps - warmup_steps))
+    return base_lr * (final_ratio + (1 - final_ratio) * 0.5 * (1 + math.cos(math.pi * progress)))
 
 
 def best_threshold(labels, scores):
@@ -201,24 +306,29 @@ def binary_metrics(labels, scores, threshold):
     }
 
 
-def one_epoch(model, loader, criterion, device, optimizer=None, scaler=None, frozen=False):
+def one_epoch(model, loader, criterion, device, optimizer=None, scaler=None, lr_at=None, label_smoothing=0.0):
     training = optimizer is not None
     model.train(training)
-    if training and frozen:
-        model.features.eval()  # Keep pretrained batch-normalization statistics during warmup.
     total_loss, labels, scores = 0.0, [], []
     with torch.set_grad_enabled(training):
-        for images, targets in loader:
+        for step, (images, targets) in enumerate(loader):
             images, targets = images.to(device, non_blocking=True), targets.to(device, non_blocking=True)
             if training:
+                if lr_at is not None:
+                    for group in optimizer.param_groups:
+                        group["lr"] = lr_at(step)
                 optimizer.zero_grad(set_to_none=True)
+            # Label smoothing applies to training targets only; evaluation loss stays plain weighted BCE.
+            loss_targets = targets * (1 - label_smoothing) + 0.5 * label_smoothing if training else targets
             with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
                 logits = model(images).flatten()
-                loss = criterion(logits, targets)
+                loss = criterion(logits, loss_targets)
             if not torch.isfinite(loss):
                 raise RuntimeError("Non-finite loss; training stopped without overwriting the last checkpoint")
             if training:
                 scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP_NORM)
                 scaler.step(optimizer)
                 scaler.update()
             total_loss += loss.item() * len(targets)
@@ -307,19 +417,27 @@ def train(config):
     if unknown:
         raise ValueError(f"Unknown configuration keys: {sorted(unknown)}")
     config = {**DEFAULT_CONFIG, **config}
-    for key in ("image_size", "batch_size", "finetune_epochs", "patience"):
+    for key in ("image_size", "batch_size", "epochs", "patience"):
         if type(config[key]) is not int or config[key] < 1:
             raise ValueError(f"{key} must be a positive integer")
     for key in ("warmup_epochs", "workers", "seed"):
         if type(config[key]) is not int or config[key] < 0:
             raise ValueError(f"{key} must be a non-negative integer")
+    if config["warmup_epochs"] >= config["epochs"]:
+        raise ValueError("warmup_epochs must be smaller than epochs")
+    for key in ("learning_rate", "weight_decay", "label_smoothing"):
+        if type(config[key]) not in (int, float) or not math.isfinite(config[key]):
+            raise ValueError(f"{key} must be a finite number")
+        config[key] = float(config[key])
+    if config["learning_rate"] <= 0 or config["weight_decay"] < 0 or not 0 <= config["label_smoothing"] < 0.5:
+        raise ValueError("Require learning_rate > 0, weight_decay >= 0 and 0 <= label_smoothing < 0.5")
     if config["image_size"] < 64:
         raise ValueError("image_size must be at least 64 for this training pipeline")
     if config["seed"] >= 2 ** 32:
         raise ValueError("seed must be smaller than 2**32")
     config["data_dir"] = str(Path(config["data_dir"]).resolve())
     config["output_dir"] = str(Path(config["output_dir"]).resolve())
-    for key in ("weights_path", "resume_from"):
+    for key in ("resume_from",):
         config[key] = str(Path(config[key]).resolve()) if config[key] else None
     output = Path(config["output_dir"])
     data_root = Path(config["data_dir"])
@@ -344,10 +462,12 @@ def train(config):
     partitions = partition_rows(rows, split)
     resume = torch.load(config["resume_from"], map_location="cpu", weights_only=True) if config["resume_from"] else None
     if resume:
+        if set(resume["config"]) != set(DEFAULT_CONFIG):
+            raise ValueError("Resume checkpoint was created with a different model or training configuration")
         if resume["manifest_sha256"] != manifest_sha256 or resume["splits"] != split:
             raise ValueError("Resume checkpoint uses different manifests or subject splits")
         for key in DEFAULT_CONFIG:
-            if key not in ("data_dir", "output_dir", "weights_path", "resume_from") and resume["config"][key] != config[key]:
+            if key not in ("data_dir", "output_dir", "resume_from") and resume["config"][key] != config[key]:
                 raise ValueError(f"Resume configuration differs for {key}")
 
     generator = torch.Generator().manual_seed(config["seed"])
@@ -356,15 +476,21 @@ def train(config):
     positives = sum(row["label"] for row in partitions["train"])
     pos_weight = (len(partitions["train"]) - positives) / positives
     criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([pos_weight], device=device))
-    model = make_model(config["weights_path"], resume=resume is not None).to(device)
+    model = make_model().to(device)
+    n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"Model: {ARCHITECTURE}, {n_params:,} trainable parameters (random initialization)", flush=True)
+    # Weight decay on conv/linear weights only; BatchNorm parameters and biases are not decayed.
+    decay = [p for p in model.parameters() if p.ndim > 1]
+    no_decay = [p for p in model.parameters() if p.ndim <= 1]
     optimizer = torch.optim.AdamW([
-        {"params": model.features.parameters(), "lr": LEARNING_RATES["backbone"]},
-        {"params": model.classifier.parameters(), "lr": LEARNING_RATES["warmup_head"]},
-    ], weight_decay=1e-4)
+        {"params": decay, "weight_decay": config["weight_decay"]},
+        {"params": no_decay, "weight_decay": 0.0},
+    ], lr=config["learning_rate"])
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
     history, start, bad_epochs = [], 0, 0
     best_f1, best_loss, best_epoch, threshold, best_model = -1.0, math.inf, 0, 0.5, None
-    total_epochs = config["warmup_epochs"] + config["finetune_epochs"]
+    total_epochs = config["epochs"]
+    steps = len(loaders["train"])
     if resume:
         model.load_state_dict(resume["model"])
         optimizer.load_state_dict(resume["optimizer"])
@@ -386,11 +512,18 @@ def train(config):
     if device.type == "cuda":
         versions["gpu"] = torch.cuda.get_device_name()
     write_json(output / "config.json", {
-        **config, "learning_rates": LEARNING_RATES, "weight_decay": 1e-4,
+        **config, "architecture": ARCHITECTURE, "parameters": n_params,
+        "initialization": "random (kaiming_normal fan_out; zero-init last BN gamma in residual blocks)",
+        "lr_schedule": {"type": "linear_warmup_cosine", "final_ratio": 0.01, "per_step": True},
+        "grad_clip_norm": GRAD_CLIP_NORM,
+        "augmentation": ["random_resized_crop(scale=0.8-1.0, ratio=0.9-1.1)", "horizontal_flip",
+                         "rotation(8 deg)", "color_jitter(0.3, 0.3, 0.2)",
+                         "random_erasing(p=0.25, scale=0.02-0.1)"],
         "labels": LABELS, "manifest_sha256": manifest_sha256,
         "positive_weight": pos_weight, "versions": versions,
-        "preprocessing": {"rgb": True, "square_padding": [124, 116, 104],
-                          "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
+        "preprocessing": {"rgb": True, "square_padding": list(PAD_FILL),
+                          "mean": list(NORMALIZE_MEAN), "std": list(NORMALIZE_STD),
+                          "normalization": "fixed ImageNet mean/std input scaling; weights randomly initialized"},
     })
     write_json(output / "splits.json", split)
     summary = []
@@ -403,15 +536,19 @@ def train(config):
     write_csv(output / "data_summary.csv", summary)
 
     for epoch in range(start, total_epochs):
-        frozen = epoch < config["warmup_epochs"]
-        model.features.requires_grad_(not frozen)
-        optimizer.param_groups[1]["lr"] = LEARNING_RATES["warmup_head" if frozen else "finetune_head"]
-        train_loss, _, _ = one_epoch(model, loaders["train"], criterion, device, optimizer, scaler, frozen)
+        train_loss, _, _ = one_epoch(
+            model, loaders["train"], criterion, device, optimizer, scaler,
+            lr_at=lambda step, epoch=epoch: learning_rate_at(
+                epoch * steps + step, total_epochs * steps, config["warmup_epochs"] * steps,
+                config["learning_rate"]),
+            label_smoothing=config["label_smoothing"])
         val_loss, val_labels, val_scores = one_epoch(model, loaders["validation"], criterion, device)
         candidate_threshold = best_threshold(val_labels, val_scores)
         metrics = binary_metrics(val_labels, val_scores, candidate_threshold)
         val_f1 = metrics["f1_positive"]
-        history.append({"epoch": epoch + 1, "stage": "head" if frozen else "finetune",
+        learning_rate = optimizer.param_groups[0]["lr"]
+        history.append({"epoch": epoch + 1, "stage": "warmup" if epoch < config["warmup_epochs"] else "cosine",
+                        "learning_rate": learning_rate,
                         "train_loss": train_loss, "validation_loss": val_loss,
                         "validation_f1": val_f1, "validation_ap": metrics["average_precision"],
                         "validation_threshold": candidate_threshold})
@@ -420,7 +557,7 @@ def train(config):
             best_f1, best_loss, best_epoch, threshold = val_f1, val_loss, epoch + 1, candidate_threshold
             best_model = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
             bad_epochs = 0
-        elif not frozen:
+        elif epoch >= config["warmup_epochs"]:
             bad_epochs += 1
         finished = epoch + 1 == total_epochs or bad_epochs >= config["patience"]
         save_checkpoint(output / "last.pt", {
@@ -435,13 +572,14 @@ def train(config):
         })
         write_csv(output / "history.csv", history)
         print(f"Epoch {epoch + 1}/{total_epochs}: train_loss={train_loss:.4f}, "
-              f"validation_loss={val_loss:.4f}, F1={val_f1:.4f}, threshold={candidate_threshold:.4f}", flush=True)
+              f"validation_loss={val_loss:.4f}, F1={val_f1:.4f}, threshold={candidate_threshold:.4f}, "
+              f"lr={learning_rate:.2e}", flush=True)
         if finished:
             break
 
     model.load_state_dict(best_model)
     save_checkpoint(output / "best.pt", {
-        "model": best_model, "architecture": "mobilenet_v3_small", "outputs": 1,
+        "model": best_model, "architecture": ARCHITECTURE, "outputs": 1,
         "best_epoch": best_epoch, "validation_f1": best_f1, "threshold": threshold,
         "config": config, "splits": split, "manifest_sha256": manifest_sha256, "labels": LABELS,
     })
@@ -460,7 +598,7 @@ def train(config):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key, default in DEFAULT_CONFIG.items():
-        kind = int if type(default) is int else str
+        kind = type(default) if type(default) in (int, float) else str
         parser.add_argument("--" + key.replace("_", "-"), default=default, type=kind)
     train(vars(parser.parse_args()))
 
