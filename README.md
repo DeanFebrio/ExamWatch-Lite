@@ -34,7 +34,7 @@ Aturan model:
 
 1. **Preprocessing.** FFmpeg mengambil satu frame per detik (`fps=1:start_time=0`, frame ke-n ≈ detik ke-n) dengan lebar 320 px.
    - Frame ditulis ke folder sementara, lalu baru dipindahkan setelah lolos pemeriksaan, sehingga proses yang terputus tidak meninggalkan output setengah jadi.
-   - `manifest.csv` selalu dibangun ulang dari `gt.txt`, dengan kolom `label` dan `codes`.
+   - `manifest.csv` dibangun ulang dari `gt.txt`. Reuse memerlukan hash video, filter dan versi FFmpeg, serta hash JPEG yang sesuai; checkpoint juga memeriksa isi gambar. Cache lama tanpa identitas ini diekstrak ulang.
    - Seluruh frame diubah ukurannya menjadi **192 × 144** (4:3, tanpa padding). Model utama memakai skala input sederhana ke [-1, 1]; statistik ImageNet hanya dipakai oleh model pembanding pretrained.
 2. **Model utama, non-pretrained.** `examwatch_cnn` adalah CNN rancangan sendiri dengan desain blok yang terinspirasi MobileNetV3: stem konvolusi, 11 blok inverted residual (depthwise-separable, sebagian dengan squeeze-excite), lalu head 1 logit.
    - Dilatih 100% dari inisialisasi acak (Kaiming). Blok residual dimulai sebagai identitas.
@@ -42,7 +42,7 @@ Aturan model:
 3. **Pembanding pretrained.** MobileNetV3-Small torchvision dengan bobot ImageNet dan head diganti menjadi 1 logit.
    - Ukuran: 1.518.881 parameter, 32,1 juta MAC, 5,79 MiB.
    - Di-fine-tune maksimal 20 epoch (warmup 1, patience 5) dengan learning rate 0,001. Selain itu, split, augmentasi, dan cara memilih epoch serta ambang sama dengan model utama. `PERBANDINGAN.md` mencantumkan perbedaan ini.
-   - Catatan ukuran: model utama 2,8× lebih kecil dalam parameter dan ukuran berkas, tetapi komputasinya setara dengan MobileNetV3-Small. Laporan menampilkan latensi CPU model saja dan latensi *end-to-end* (baca JPEG + preprocessing + model).
+   - Model utama memiliki 2,78 kali lebih sedikit parameter dan sekitar 2,8% lebih banyak MAC. Ukuran unduhan dan kebutuhan RAM diukur terpisah. Perbandingan kedua sistem tidak mengisolasi efek pretraining karena arsitektur, normalisasi dan jadwal training juga berbeda.
 4. **Training.**
    - Optimizer AdamW, loss weighted BCE dengan `pos_weight` dari train, dan label smoothing 0,05. Langkah dengan loss atau gradien non-finite dilewati, dan checkpoint dengan bobot non-finite ditolak.
    - Augmentasi hanya pada train. Learning rate memakai warmup linear lalu cosine decay per step.
@@ -50,21 +50,16 @@ Aturan model:
    - **Epoch dipilih dengan AP rata-rata per peserta di validation.** AP tidak memerlukan ambang, dan rata-rata per peserta mencegah satu peserta mendominasi. Sebagai contoh, subject18 sendirian menyumbang 35% frame validation.
    - `seed` (inisialisasi dan augmentasi) terpisah dari `split_seed`, sehingga seed training bisa diganti untuk mengukur variansi tanpa mengubah peserta di tiap split.
 5. **Evaluasi.**
-   - Jendela smoothing skor (rata-rata bergerak 1, 3, 5, 9, atau 15 detik; tanpa parameter tambahan) dan ambang dipilih di validation dengan **F1 rata-rata per peserta**, sehingga subject18 tidak menentukan ambang sendirian. Test dievaluasi sekali dengan pilihan itu.
+   - Jendela kausal 1, 3, 5, 9, atau 15 detik dan ambang dipilih dengan **F1 rata-rata peserta yang memiliki label positif**, dengan batas 25% durasi validation boleh ditandai. Ini anggaran eksperimen, bukan estimasi kapasitas manusia; porsi aktual test bisa berbeda. Peserta tanpa positif tetap masuk perhitungan durasi dan false alarm. AP per peserta memakai peserta dengan kedua kelas.
    - Kualitas skor model: AP dan AP rata-rata per peserta dari skor mentah (tanpa ambang), sama dengan yang dipakai saat memilih epoch.
    - Hasil penandaan: F1, F1 rata-rata per peserta, precision, recall, porsi frame yang ditandai, kejadian beranotasi yang tertandai minimal sekali (baris anotasi yang bersambung digabung menjadi satu kejadian), dan menit positif-palsu per jam video.
    - Rincian per peserta dan per kode perilaku, ditambah ukuran dan latensi CPU model.
-   - Semua angka dibandingkan dengan baseline "tandai semua frame" (F1 = 2p/(1+p)) dan skor acak (AP = p), baik gabungan maupun per peserta. Metrik validation ditandai optimistis karena smoothing dan ambangnya dipilih di data yang sama.
+   - Baseline: tandai semua (F1 = 2p/(1+p)) dan skor konstan (AP = p). Rincian per kode menunjukkan cakupan flag biner; tidak mengidentifikasi jenis perilaku. Interval multikode dapat menerima kredit bersama. Klip/jam dan menit di luar anotasi mengukur durasi video, bukan waktu kerja peninjau. Interval bootstrap diambil antar peserta, bukan antar frame.
+6. **Kompresi dan deployment.** Setelah training utama selesai, `evaluate()` mengekspor CNN yang sama sebagai `examwatch_fp32.ts` dan `examwatch_fp16.ts`, memuat kembali keduanya dan memilih aturan masing-masing di validation pada CPU, batch 1. `compression.json` berisi ukuran artefak dan parameter/buffer, latensi, serta metrik sebelum/sesudah pada runtime ekspor. Penghematan RAM proses dan peningkatan kecepatan tidak diasumsikan dari ukuran bobot. Perangkat harus mendukung operasi FP16 pada CPU.
 
 ## 4. Performance Analysis
 
-**Training dan evaluasi pada dataset OEP belum dijalankan.** Setelah notebook dijalankan, salin isi `PERBANDINGAN.md` ke bagian ini, lalu bahas:
-
-- apakah model utama melampaui baseline "tandai semua frame";
-- selisihnya dengan pembanding pretrained;
-- kode perilaku yang recall-nya rendah, yaitu perilaku yang tidak terlihat dari webcam;
-- variasi antar peserta;
-- porsi video yang harus ditinjau.
+**Kaggle v1** memakai input persegi 192 × 192 dan hanya CNN dari nol. Pada 6.345 detik test, F1 0,443 (tandai semua: 0,434); 74,0% video ditandai. Ini bukan hasil pipeline 192 × 144. Enam peserta test v2 pernah dipakai di v1 sehingga bukan holdout baru. Lihat [hasil eksperimen](results/README.md) untuk membedakan run.
 
 Simpan artefak terpilih sesuai petunjuk di [`results/`](results/) dan [`models/`](models/). Jangan commit video, frame, manifest asli, atau output sel berisi gambar peserta. Kaggle mencantumkan lisensi dataset sebagai *Unknown*, jadi periksa izin sumber sebelum membagikan data turunan atau bobot.
 
@@ -80,13 +75,13 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 | 3. Manifest dan split | Validasi manifest, split per peserta, baseline trivial, preview opsional |
 | 4. Model | Model utama, pembanding pretrained, tabel parameter/MAC/latensi |
 | 5. Training | Model utama, lalu pembanding; lanjut otomatis dari `last.pt` |
-| 6. Evaluasi | `HASIL.md` per model, `PERBANDINGAN.md`, dan `examwatch_lite_results.zip` |
+| 6. Evaluasi | Validation dan ekspor model utama; test serta ZIP agregat hanya saat `FINAL_TEST=True` dan training selesai |
 
 ### Kaggle
 
 1. Impor `examwatch_lite.ipynb` (*File → Import Notebook*), pilih *Add Input* → `raajanwankhade/oep-dataset`, set *Accelerator* ke **GPU**, dan nyalakan *Internet*. Internet hanya dibutuhkan untuk mengunduh bobot ImageNet pembanding; tanpa Internet, pembanding dilewati dengan pesan.
 2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output.
-3. Unduh `examwatch_lite/run1/examwatch_lite_results.zip` dari panel Output. ZIP berisi `PERBANDINGAN.md` dan, untuk setiap model, `HASIL.md`, `best.pt`, metrik, grafik, serta prediksi per detik. `last.pt` dan gambar tidak ikut di dalamnya.
+3. Run All biasa hanya membuka validation. Untuk laporan final, bekukan konfigurasi, set `FINAL_TEST=True`, jalankan kembali dengan checkpoint yang sama. Unduh `examwatch_aggregate.zip` di folder run. ZIP agregat tidak memuat bobot atau prediksi per detik. Simpan output Kaggle lengkap secara privat. `comparison_status.json` menjelaskan jika pembanding terlewat.
 
 ### Lokal
 
@@ -94,11 +89,17 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 python -m pip install -r requirements.txt   # plus FFmpeg dan FFprobe di PATH
 ```
 
-Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/` dan hasil ke `local_outputs/<RUN_NAME>/`; ketiga folder ini diabaikan Git. Jika `data/` sudah berisi frame dari versi lama, frame itu dipakai ulang dan manifest-nya dibangun ulang.
+Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/` dan hasil ke `local_outputs/<RUN_NAME>/`; ketiga folder ini diabaikan Git. Untuk benchmark video-ke-flag, salin artefak `.ts` dan `.json` pasangannya, lalu jalankan pada mesin yang ingin diukur:
+
+```bash
+python review_video.py local_outputs/oep_v2/examwatch_cnn/examwatch_fp16.ts dataset/subject1/Yousef1.avi --target host
+```
+
+Perintah mengukur pemrosesan offline termasuk ekstraksi JPEG sementara, decode, preprocessing, inferensi dan smoothing. RSS puncak adalah sampel proses Python beserta FFmpeg; persentase CPU hanya untuk proses Python. Jalankan lagi dengan `examwatch_fp32.ts` untuk perbandingan. Belum ada pengukuran pada papan embedded fisik.
 
 ### Eksperimen dan resume
 
-- Menjalankan ulang dengan `RUN_NAME` yang sama akan melanjutkan dari `last.pt`. Jika training sudah selesai, notebook langsung lanjut ke evaluasi.
+- Menjalankan ulang dengan `RUN_NAME` yang sama akan melanjutkan dari `last.pt`. `status.json` mencatat epoch aktual dan sebab berhenti. Checkpoint v1 tetap digunakan dengan notebook v1; gunakan nama run baru untuk v2.
 - Mengubah hyperparameter pada `RUN_NAME` yang sama akan ditolak dengan pesan yang jelas. Untuk eksperimen baru, pakai `RUN_NAME` baru.
 - `workers` dan path boleh berbeda saat resume. `last.pt` dari Kaggle bisa dilanjutkan di tempat lain dengan mengisi `resume_from`, asalkan manifest-nya identik. Frame yang diekstrak ulang dengan FFmpeg lain bisa berbeda satu detik, dan dalam kasus itu notebook menolak dengan pesan jelas. Evaluasi sebaiknya dijalankan di tempat training. `best.pt` tidak bisa dipakai untuk resume; gunakan `last.pt`.
 

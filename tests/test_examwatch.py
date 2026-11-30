@@ -61,6 +61,10 @@ def make_frames(root, seed=0):
             lines.append(f"{subject},{subject}1.avi,{subject}/frames/{pipeline.frame_name(second)},"
                          f"{second},{label},{codes}")
         (root / subject / "manifest.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        pipeline.write_json(frames.parent / 'extraction.json', {
+            'spec': {'filters': f'fps=1:start_time=0,scale={pipeline.FRAME_WIDTH}:-2'},
+            'frames_sha256': pipeline.frames_hash(frames, len(PATTERN)),
+        })
 
 
 def rows_for(subject_labels):
@@ -150,6 +154,10 @@ class DataTest(unittest.TestCase):
                 (subject / "frames").mkdir(parents=True)
                 Image.new("RGB", (8, 8)).save(subject / "frames" / "frame_000000.jpg")
                 (subject / "manifest.csv").write_text(text, encoding="utf-8")
+                pipeline.write_json(subject / 'extraction.json', {
+                    'spec': {'filters': f'fps=1:start_time=0,scale={pipeline.FRAME_WIDTH}:-2'},
+                    'frames_sha256': pipeline.frames_hash(subject / 'frames', 1),
+                })
                 with self.assertRaises(ValueError):
                     pipeline.load_rows(directory)
 
@@ -159,6 +167,19 @@ class DataTest(unittest.TestCase):
 
 
 class MetricsTest(unittest.TestCase):
+    def test_budget_single_class_subjects_and_csv_precision(self):
+        rows, labels = rows_for({'subjectA': [1, 1, 1, 1], 'subjectB': [0, 0, 0, 0]})
+        scores = [0.23333331, 0.15, 0.13, 0.11, 0.23333311, 0.11, 0.11, 0.11]
+        choice, windows = pipeline.choose_postprocessing(rows, scores)
+        self.assertTrue(all(w['flagged_share'] <= pipeline.MAX_REVIEW_SHARE for w in windows))
+        report, table = pipeline.split_report(rows, scores, 1, scores[0], True)
+        self.assertIsNone(report['baselines']['subject_macro_ap_constant'])
+        self.assertEqual(report['baselines']['ap_subjects'], 0)
+        json.dumps(report, allow_nan=False)
+        self.assertEqual([int(r['score'] >= scores[0]) for r in table], [r['prediction'] for r in table])
+        tied, _ = pipeline.choose_postprocessing(rows, [0.5] * len(rows))
+        self.assertEqual(tied['flagged_share'], 0)
+
     def test_threshold_includes_equal_scores(self):
         rows, labels = rows_for({"subjectA": [0, 1, 1, 0]})
         scores = [0.2, 0.7, 0.7, 0.9]
@@ -187,9 +208,9 @@ class MetricsTest(unittest.TestCase):
         rows, _ = rows_for({"subjectA": [0, 0, 0], "subjectB": [0, 0, 0, 0], "subjectC": [0]})
         scores = [0, 0, 3, 9, 0, 0, 0, 5]
         smoothed = pipeline.smooth_scores(rows, scores, 3)
-        np.testing.assert_allclose(smoothed, [0, 1, 1.5, 4.5, 3, 0, 0, 5])
+        np.testing.assert_allclose(smoothed, [0, 0, 1, 9, 4.5, 3, 0, 5])
         np.testing.assert_allclose(pipeline.smooth_scores(rows, scores, 1), scores)
-        np.testing.assert_allclose(pipeline.smooth_scores(rows, scores, 15)[:3], [1, 1, 1])
+        np.testing.assert_allclose(pipeline.smooth_scores(rows, scores, 15)[:3], [0, 0, 1])
         with self.assertRaises(ValueError):
             pipeline.smooth_scores(rows, scores, 4)
         shuffled = [rows[1], rows[0]] + rows[2:]
@@ -205,10 +226,10 @@ class MetricsTest(unittest.TestCase):
         flag_all = pipeline.event_metrics(rows, labels, [1] * 10)
         self.assertEqual((flag_all["events_detected"], flag_all["false_positive_seconds"]), (3, 5))
         baselines = pipeline.subject_baselines(rows)
-        self.assertAlmostEqual(baselines["subject_macro_ap_random"], 0.5)
+        self.assertAlmostEqual(baselines["subject_macro_ap_constant"], 0.5)
         self.assertAlmostEqual(baselines["subject_mean_f1_flag_every_frame"], 2 / 3)
         codes = pipeline.code_metrics(rows, predictions)
-        self.assertEqual(codes["2"], {"frames": 5, "frame_recall": 0.2, "events": 3, "event_recall": 1 / 3})
+        self.assertEqual(codes["2"], {"subjects": 2, "overlap_seconds": 0, "frames": 5, "frame_recall": 0.2, "events": 3, "event_recall": 1 / 3})
         self.assertEqual(pipeline.runs_of([1, 1, 0, 1]), [(0, 2), (3, 4)])
         self.assertEqual(pipeline.runs_of([]), [])
 
@@ -272,6 +293,17 @@ class ModelTest(unittest.TestCase):
 
 
 class GuardTest(unittest.TestCase):
+    def test_scaler_rejected_updates_restore_batchnorm(self):
+        model = torch.nn.Sequential(torch.nn.BatchNorm1d(4), torch.nn.Linear(4, 1))
+        batch = [(torch.randn(2, 4), torch.ones(2))]
+        before = {name: value.clone() for name, value in model.state_dict().items()}
+        model[1].weight.register_hook(lambda g: torch.full_like(g, float('inf')))
+        with self.assertRaisesRegex(RuntimeError, 'No valid optimizer update'):
+            pipeline.one_epoch(model, batch, torch.nn.BCEWithLogitsLoss(), torch.device('cpu'),
+                               torch.optim.SGD(model.parameters(), lr=0.1), torch.amp.GradScaler('cpu'),
+                               lr_at=lambda step: 0.1)
+        self.assertTrue(all(torch.equal(before[name], value) for name, value in model.state_dict().items()))
+
     def test_non_finite_steps_are_skipped_not_applied(self):
         torch.manual_seed(0)
         model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(4, 1))
@@ -330,7 +362,13 @@ class TrainingTest(unittest.TestCase):
                     mock.patch.object(pipeline, "mobilenet_v3_small_comparison", side_effect=AssertionError):
                 main, _ = quiet(pipeline.train, config)
                 self.assertFalse((main / "test_metrics.json").exists())
-                summary, _ = quiet(pipeline.evaluate, main, latency_runs=2)
+                validation_only, _ = quiet(pipeline.evaluate, main, latency_runs=2)
+                self.assertEqual(validation_only['stage'], 'validation')
+                self.assertFalse((main / 'test_predictions.csv').exists())
+                summary, _ = quiet(pipeline.evaluate, main, latency_runs=2, final_test=True)
+                compression = json.loads((main / 'compression.json').read_text())['variants']
+                self.assertLess(compression['fp16']['artifact_bytes'], compression['fp32']['artifact_bytes'])
+                self.assertEqual(compression['fp16']['test']['frames'], 36)
 
             for name in pipeline.SHARE_FILES + ("last.pt",):
                 self.assertTrue((main / name).is_file(), name)
@@ -345,12 +383,12 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual(len(test["per_subject"]), 6)
             self.assertEqual(sorted(test["per_code"]), ["1", "2", "3"])
             self.assertAlmostEqual(test["baselines"]["flag_every_frame_f1"], pipeline.flag_all_f1(0.5))
-            self.assertAlmostEqual(test["baselines"]["subject_macro_ap_random"], 0.5)
+            self.assertAlmostEqual(test["baselines"]["subject_macro_ap_constant"], 0.5)
             for key in ("raw_average_precision", "raw_subject_macro_ap", "smoothed_average_precision",
                         "subject_mean_f1"):
                 self.assertIsNotNone(test[key], key)
             self.assertEqual(summary["test_raw_ap"], test["raw_average_precision"])
-            self.assertGreater(summary["end_to_end_latency_ms"], 0)
+            self.assertGreater(summary["jpeg_to_logit_ms"], 0)
             report = (main / "HASIL.md").read_text(encoding="utf-8")
             self.assertIn("Model **utama**", report)
             self.assertIn("torch.sigmoid", report)
@@ -391,17 +429,20 @@ class TrainingTest(unittest.TestCase):
             # A finished last.pt resumed into a new folder still yields a complete, shareable result.
             moved, _ = quiet(pipeline.train, {**config, "output_dir": str(tmp / "moved" / "examwatch_cnn"),
                                               "resume_from": str(main / "last.pt")})
-            moved_summary, _ = quiet(pipeline.evaluate, moved, latency_runs=2)
+            moved_summary, _ = quiet(pipeline.evaluate, moved, latency_runs=2, final_test=True)
+            self.assertTrue((moved / 'last.pt').is_file())
             self.assertTrue(pipeline.write_comparison([moved_summary], moved.parent).is_file())
             self.assertEqual((moved / "history.csv").read_text(), (main / "history.csv").read_text())
 
-            # A spent time budget stops after one epoch; the run stays resumable and gets evaluated.
+            # No work is started with an exhausted budget. A paused checkpoint cannot open test.
             _, output = quiet(pipeline.train, {**config, "output_dir": str(tmp / "runs" / "budget"),
                                                "epochs": 3, "time_limit_minutes": 0})
             self.assertIn("Time budget", output)
-            budget_last = torch.load(tmp / "runs" / "budget" / "last.pt", weights_only=True)
-            self.assertEqual((budget_last["epoch"], budget_last["finished"]), (0, False))
-            self.assertTrue((tmp / "runs" / "budget" / "best.pt").is_file())
+            self.assertFalse((tmp / 'runs' / 'budget' / 'best.pt').exists())
+            paused, _ = quiet(pipeline.train, {**config, 'output_dir': str(tmp / 'paused'),
+                                                'resume_from': str(tmp / 'epoch1.pt'), 'time_limit_minutes': 0})
+            with self.assertRaisesRegex(ValueError, 'unfinished'):
+                pipeline.evaluate(paused, final_test=True)
 
             # Another training seed keeps the same subjects in every split.
             other, _ = quiet(pipeline.train, {**config, "output_dir": str(tmp / "runs" / "seed7"), "seed": 7,
@@ -418,7 +459,7 @@ class TrainingTest(unittest.TestCase):
             with mock.patch.object(pipeline, "mobilenet_v3_small_comparison", side_effect=offline_builder):
                 comparison, _ = quiet(pipeline.train, {**config, "architecture": pipeline.COMPARISON_ARCHITECTURE,
                                                        "output_dir": str(tmp / "runs" / "comparison")})
-                comparison_summary, _ = quiet(pipeline.evaluate, comparison, latency_runs=2)
+                comparison_summary, _ = quiet(pipeline.evaluate, comparison, latency_runs=2, final_test=True)
             self.assertEqual(calls, [True, False])  # train (fresh) -> pretrained, evaluate -> from best.pt
             self.assertEqual(comparison_summary["pretrained_weights"], "ImageNet")
             self.assertIn("pembanding", (comparison / "HASIL.md").read_text(encoding="utf-8"))
@@ -430,7 +471,7 @@ class TrainingTest(unittest.TestCase):
             self.assertIn("Tandai semua frame", table)
             with ZipFile(bundle) as archive:
                 names = archive.namelist()
-            self.assertIn("main/best.pt", names)
+            self.assertFalse(any(n.endswith(('.pt', '.ts', '_predictions.csv', '_errors.csv')) for n in names))
             self.assertIn("comparison/HASIL.md", names)
             self.assertFalse(any(name.endswith("last.pt") or name.endswith(".jpg") for name in names))
 
@@ -462,6 +503,14 @@ class PreprocessingTest(unittest.TestCase):
 
             _, output = quiet(pipeline.prepare_dataset, raw, data, parallel=1)
             self.assertIn("existing frames reused", output)
+
+            old_digest = pipeline.load_rows(data)[1]
+            Image.new('RGB', (640, 480)).save(frames / pipeline.frame_name(0))
+            with self.assertRaisesRegex(ValueError, 'images changed'):
+                pipeline.load_rows(data)
+            _, output = quiet(pipeline.prepare_dataset, raw, data, parallel=1)
+            self.assertIn('(extracted)', output)
+            self.assertEqual(old_digest, pipeline.load_rows(data)[1])
 
             (frames / pipeline.frame_name(2)).unlink()  # damaged output and a leftover partial folder
             (frames.with_name("frames.partial")).mkdir()
