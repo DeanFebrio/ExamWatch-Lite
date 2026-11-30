@@ -10,4 +10,4 @@ __pycache__/
 *.zip
 last.pt
 *_predictions.csv
-*_errors.csv
+/results/**/*.pt

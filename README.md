@@ -2,54 +2,118 @@
 
 ## 1. Introduction
 
-ExamWatch-Lite menguji apakah CNN ringan dapat membedakan frame webcam yang berada di dalam dan di luar interval perilaku beranotasi pada **MSU Online Exam Proctoring (OEP)**. Skor model dipakai untuk menandai frame yang perlu ditinjau. Satu frame tidak memberikan konteks yang cukup untuk menetapkan bahwa peserta curang.
+ExamWatch-Lite menguji apakah CNN ringan yang dilatih **dari nol** dapat menandai detik-detik video webcam ujian online yang berada di dalam interval perilaku beranotasi pada **MSU Online Exam Proctoring (OEP)**. Skor model dipakai untuk menandai cuplikan yang perlu ditinjau manusia. Satu frame tidak cukup untuk memastikan seseorang curang.
+
+Aturan model:
+
+- **Model utama `examwatch_cnn`** dirancang sendiri dan dilatih dari bobot acak, tanpa bobot pralatih.
+- **Model pralatih hanya pembanding.** MobileNetV3-Small dengan bobot ImageNet dilatih dan dievaluasi dengan protokol yang sama, lalu hasilnya ditampilkan berdampingan dengan model utama.
 
 ## 2. About the Dataset
 
-**Sumber:** [MSU Online Exam Proctoring Dataset, Kaggle](https://www.kaggle.com/datasets/raajanwankhade/oep-dataset), oleh Yousef Atoum, Liping Chen, Alex X. Liu, Stephen D. H. Hsu, dan Xiaoming Liu. Dataset mencakup 24 peserta: 15 peserta memerankan perilaku kecurangan, sedangkan 9 mengerjakan ujian nyata dengan beberapa perilaku dipicu oleh pengawas.
+**Sumber:** [MSU Online Exam Proctoring Dataset, Kaggle](https://www.kaggle.com/datasets/raajanwankhade/oep-dataset). Pembuatnya Yousef Atoum, Liping Chen, Alex X. Liu, Stephen D. H. Hsu, dan Xiaoming Liu (*Automated Online Exam Proctoring*, IEEE Transactions on Multimedia).
 
-- Setiap `subject*/` memuat video webcam `*1.avi` dan anotasi `gt.txt`. Audio dan video wearcam tidak digunakan.
-- Anotasi berisi waktu mulai, waktu selesai, dan kode perilaku. Eksperimen ini menggabungkan semua kode: label `1` berarti timestamp masuk interval `[mulai, selesai)`, dan label `0` berarti timestamp berada di luar anotasi. Sebagian perilaku mungkin tidak terlihat dari webcam.
-- Manifest lokal yang diperiksa berisi **25.136 frame**: 6.726 berlabel `1` dan 18.410 berlabel `0`. Jumlah ini adalah statistik data, bukan hasil training.
-- Pembagian berdasarkan peserta, dengan seed 42: **14 train**, **4 validation**, dan **6 test**. Proporsi peserta pemeranan dan ujian nyata dipertimbangkan saat membagi data. Frame dari peserta yang sama tidak melintasi split.
+- Menurut `READ_ME.txt` dataset, ada 24 mahasiswa MSU:
+  - **15 aktor** (`subject1`–`subject9`, `subject17`, `subject20`–`subject24`) memerankan kecurangan tanpa instruksi khusus.
+  - **9 peserta ujian nyata** (`subject10`–`subject16`, `subject18`, `subject19`) perilakunya dipancing oleh pengawas, misalnya dengan diajak bicara, didatangi, atau diberi buku.
+- Setiap folder berisi `gt.txt`, audio `.wav`, video webcam `<username>1.avi`, dan video wearcam `<username>2.avi`. Proyek ini hanya memakai webcam dan `gt.txt`.
+- Setiap baris `gt.txt` berisi `MMSS MMSS kode`, yaitu waktu mulai, waktu selesai, dan jenis perilaku. `READ_ME.txt` tidak menjelaskan arti tiap kode, jadi kode dilaporkan sebagai angka.
+  - Pada data lokal yang diperiksa, jumlah interval per kode adalah: kode 1: 192, kode 2: 285, kode 3: 52, kode 5: 15, kode 6: 21.
+  - Label `1` berarti detik itu berada di dalam interval `[mulai, selesai)` mana pun; label `0` berarti di luar anotasi.
+  - Kode perilaku tetap disimpan di manifest untuk analisis per kode.
+- Ekstraksi lokal sebelumnya menghasilkan **25.136 frame**: 6.726 berlabel `1` dan 18.410 berlabel `0`. Ini statistik data, bukan hasil training.
+- Pembagian dilakukan per peserta dengan `split_seed = 42`, dan proporsi aktor serta ujian nyata dijaga. Frame satu peserta tidak pernah muncul di dua split.
+
+  | Split | Peserta | Frame | Positif | F1 baseline "tandai semua" |
+  |---|---|---:|---:|---:|
+  | Train | 9 aktor + 5 ujian nyata | 14.493 | 24,7% | – |
+  | Validation | subject4, 5, 11, 18 | 4.298 | 32,2% | 0,487 |
+  | Test | subject1, 2, 10, 19, 20, 21 | 6.345 | 27,7% | 0,434 |
 
 ## 3. Methods
 
-1. **Preprocessing.** FFmpeg mengekstrak satu frame RGB per detik. Setiap frame dicatat di manifest bersama timestamp dan label. Model menerima gambar 192 × 192 dengan padding persegi yang menjaga rasio aspek. Mean/std ImageNet digunakan sebagai konstanta normalisasi input.
-2. **Model non-pretrained.** `examwatch_cnn` adalah CNN buatan proyek dengan blok inverted residual dan depthwise-separable convolution. Model menghasilkan satu logit dan dilatih dari inisialisasi acak, tanpa bobot ImageNet atau model pralatih lain. Pada input 192 × 192, arsitektur memiliki 545.405 parameter dan sekitar 42,7 juta MAC untuk lapisan konvolusi dan linear.
-3. **Training.** Baseline memakai AdamW, weighted BCE dengan bobot dari split train, augmentasi hanya pada train, serta warmup dan cosine decay. Konfigurasi awal: batch 64, learning rate 0,002, maksimal 50 epoch, dan early stopping dengan patience 10 setelah warmup. GPU CUDA menggunakan mixed precision.
-4. **Evaluasi.** Checkpoint dan threshold dipilih berdasarkan F1 kelas positif pada validation. Test dievaluasi setelah keduanya ditetapkan. Skor sigmoid belum dikalibrasi sebagai probabilitas kecurangan.
+1. **Preprocessing.** FFmpeg mengambil satu frame per detik (`fps=1:start_time=0`, frame ke-n ≈ detik ke-n) dengan lebar 320 px.
+   - Frame ditulis ke folder sementara, lalu baru dipindahkan setelah lolos pemeriksaan, sehingga proses yang terputus tidak meninggalkan output setengah jadi.
+   - `manifest.csv` selalu dibangun ulang dari `gt.txt`, dengan kolom `label` dan `codes`.
+   - Seluruh frame diubah ukurannya menjadi **192 × 144** (4:3, tanpa padding). Model utama memakai skala input sederhana ke [-1, 1]; statistik ImageNet hanya dipakai oleh model pembanding pretrained.
+2. **Model utama, non-pretrained.** `examwatch_cnn` adalah CNN rancangan sendiri dengan desain blok yang terinspirasi MobileNetV3: stem konvolusi, 11 blok inverted residual (depthwise-separable, sebagian dengan squeeze-excite), lalu head 1 logit.
+   - Dilatih 100% dari inisialisasi acak (Kaiming). Blok residual dimulai sebagai identitas.
+   - Ukuran: **545.405 parameter**, **33,0 juta MAC** (≈ 66 juta FLOP) per frame 192 × 144, bobot fp32 **2,08 MiB**.
+3. **Pembanding pretrained.** MobileNetV3-Small torchvision dengan bobot ImageNet dan head diganti menjadi 1 logit.
+   - Ukuran: 1.518.881 parameter, 32,1 juta MAC, 5,79 MiB.
+   - Di-fine-tune maksimal 20 epoch (warmup 1, patience 5) dengan learning rate 0,001. Selain itu, split, augmentasi, dan cara memilih epoch serta ambang sama dengan model utama. `PERBANDINGAN.md` mencantumkan perbedaan ini.
+   - Catatan ukuran: model utama 2,8× lebih kecil dalam parameter dan ukuran berkas, tetapi komputasinya setara dengan MobileNetV3-Small. Laporan menampilkan latensi CPU model saja dan latensi *end-to-end* (baca JPEG + preprocessing + model).
+4. **Training.**
+   - Optimizer AdamW, loss weighted BCE dengan `pos_weight` dari train, dan label smoothing 0,05. Langkah dengan loss atau gradien non-finite dilewati, dan checkpoint dengan bobot non-finite ditolak.
+   - Augmentasi hanya pada train. Learning rate memakai warmup linear lalu cosine decay per step.
+   - Batch 64, learning rate 0,002, maksimal 50 epoch, early stopping dengan patience 10 setelah warmup. GPU CUDA memakai mixed precision.
+   - **Epoch dipilih dengan AP rata-rata per peserta di validation.** AP tidak memerlukan ambang, dan rata-rata per peserta mencegah satu peserta mendominasi. Sebagai contoh, subject18 sendirian menyumbang 35% frame validation.
+   - `seed` (inisialisasi dan augmentasi) terpisah dari `split_seed`, sehingga seed training bisa diganti untuk mengukur variansi tanpa mengubah peserta di tiap split.
+5. **Evaluasi.**
+   - Jendela smoothing skor (rata-rata bergerak 1, 3, 5, 9, atau 15 detik; tanpa parameter tambahan) dan ambang dipilih di validation dengan **F1 rata-rata per peserta**, sehingga subject18 tidak menentukan ambang sendirian. Test dievaluasi sekali dengan pilihan itu.
+   - Kualitas skor model: AP dan AP rata-rata per peserta dari skor mentah (tanpa ambang), sama dengan yang dipakai saat memilih epoch.
+   - Hasil penandaan: F1, F1 rata-rata per peserta, precision, recall, porsi frame yang ditandai, kejadian beranotasi yang tertandai minimal sekali (baris anotasi yang bersambung digabung menjadi satu kejadian), dan menit positif-palsu per jam video.
+   - Rincian per peserta dan per kode perilaku, ditambah ukuran dan latensi CPU model.
+   - Semua angka dibandingkan dengan baseline "tandai semua frame" (F1 = 2p/(1+p)) dan skor acak (AP = p), baik gabungan maupun per peserta. Metrik validation ditandai optimistis karena smoothing dan ambangnya dipilih di data yang sama.
 
 ## 4. Performance Analysis
 
-**Training dan evaluasi pada dataset OEP belum dijalankan.** Precision, recall, F1, PR-AUC, confusion matrix, dan hasil per peserta akan diisi setelah baseline selesai. Analisis akan meninjau false positive, false negative, dan variasi hasil antar peserta. Ukuran checkpoint, latensi inferensi, dan dampak kompresi untuk deployment embedded belum diukur.
+**Training dan evaluasi pada dataset OEP belum dijalankan.** Setelah notebook dijalankan, salin isi `PERBANDINGAN.md` ke bagian ini, lalu bahas:
 
-### Artefak hasil eksperimen
+- apakah model utama melampaui baseline "tandai semua frame";
+- selisihnya dengan pembanding pretrained;
+- kode perilaku yang recall-nya rendah, yaitu perilaku yang tidak terlihat dari webcam;
+- variasi antar peserta;
+- porsi video yang harus ditinjau.
 
-- [`results/`](results/) untuk laporan, konfigurasi, metrik agregat, riwayat training, dan grafik eksperimen terpilih. Cantumkan tautan Save Version Kaggle pada laporan atau README saat tersedia.
-- [`models/`](models/) untuk `best.pt` terpilih beserta informasi pemakaiannya.
-- Simpan `last.pt`, ZIP lengkap, dan prediksi per frame di Output Kaggle atau penyimpanan privat. Jangan commit video, frame, manifest asli, atau output sel notebook berisi gambar peserta. Kaggle mencantumkan lisensi dataset sebagai *Unknown*; periksa izin sumber sebelum membagikan data turunan atau bobot.
+Simpan artefak terpilih sesuai petunjuk di [`results/`](results/) dan [`models/`](models/). Jangan commit video, frame, manifest asli, atau output sel berisi gambar peserta. Kaggle mencantumkan lisensi dataset sebagai *Unknown*, jadi periksa izin sumber sebelum membagikan data turunan atau bobot.
 
 ## 5. Coding
 
-### Training di Kaggle
+Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.ipynb). Notebook ini mendeteksi sendiri apakah berjalan di Kaggle atau lokal.
 
-1. Impor [`kaggle/examwath_lite_1.ipynb`](kaggle/examwath_lite_1.ipynb) sebagai notebook dan pilih **GPU** pada pengaturan accelerator.
-2. Pilih **Add Input** dan tambahkan dataset `raajanwankhade/oep-dataset`. `RAW_ROOT` harus menunjuk ke folder `OEP database` yang berisi `subject1` sampai `subject24`; sesuaikan jika lokasi mount berbeda. Ekstraksi memerlukan FFmpeg dan FFprobe pada PATH. Jika tidak tersedia dan Internet diizinkan, jalankan `!apt-get update` lalu `!apt-get install -y ffmpeg` dalam sel sementara. Alternatifnya, arahkan `FRAMES_INPUT` ke input yang sudah memuat `subject*/manifest.csv` dan `subject*/frames/`.
-3. Jalankan sel dari awal sampai sebelum `train(CONFIG, ...)` untuk memeriksa GPU, input, ekstraksi, dan distribusi label. Jalankan tahap training dan evaluasi atau pilih **Save Version → Save & Run All** untuk menyimpan eksekusi lengkap. Hasil ditulis ke `/kaggle/working/examwath_lite_1/`.
-4. Unduh `examwatch_results.zip` dari panel Output. Salin berkas untuk dosen mengikuti petunjuk di [`results/`](results/) dan [`models/`](models/). Jika mengunduh notebook hasil eksekusi untuk GitHub, biarkan `PREVIEW_SUBJECT = None` agar gambar peserta tidak tersimpan di sel.
-
-Gunakan folder output baru untuk percobaan baru. Untuk melanjutkan training, lampirkan `last.pt` sebagai input, isi `resume_from`, dan pertahankan konfigurasi training serta manifest yang sama. Simpan `last.pt` terpisah karena tidak masuk ZIP hasil. Buat `examwath_lite_2.ipynb`, `examwath_lite_3.ipynb`, dan seterusnya saat ada eksperimen baru yang ingin dibandingkan.
-
-### Eksperimen lokal
-
-Instal dependensi dengan `python -m pip install -r requirements.txt`, sediakan FFmpeg dan FFprobe pada PATH, lalu buka notebook dari root repo dengan kernel Python tersebut. Ekstrak dataset hingga `dataset/subject1/gt.txt`, `dataset/subject2/gt.txt`, dan seterusnya.
-
-| Notebook | Input dan keluaran |
+| Bagian notebook | Isi |
 |---|---|
-| [`01_read_data.ipynb`](01_read_data.ipynb) | Membaca `dataset/` dan menampilkan durasi webcam serta statistik kode anotasi. |
-| [`02_preprocessing.ipynb`](02_preprocessing.ipynb) | Membaca `dataset/`, membuat JPEG, `manifest.csv`, dan `preview.jpg` per peserta di `data/`, lalu menampilkan distribusi label. Output peserta lengkap digunakan ulang; jika parsial, periksa dan pindahkan folder peserta itu sebelum mengulang. |
-| [`03_training.ipynb`](03_training.ipynb) | Membaca `data/` dan menulis checkpoint, konfigurasi, split, dan riwayat ke `local_outputs/examwath_lite_1/`. |
-| [`04_evaluation.ipynb`](04_evaluation.ipynb) | Membaca checkpoint terbaik dan data yang sama dari disk. Menjalankan evaluasi tanpa melatih ulang, lalu menyimpan laporan dan grafik ke folder output yang sama. |
+| 0. Definisi dan pengaturan | Konstanta, `RUN_NAME`, `RUN_PRETRAINED_COMPARISON`, path otomatis Kaggle/lokal |
+| 1. Data mentah | Durasi video, jumlah interval, dan detik beranotasi per peserta dan per kode |
+| 2. Ekstraksi | Frame 1 FPS dan `manifest.csv` per peserta (dipakai ulang jika sudah valid) |
+| 3. Manifest dan split | Validasi manifest, split per peserta, baseline trivial, preview opsional |
+| 4. Model | Model utama, pembanding pretrained, tabel parameter/MAC/latensi |
+| 5. Training | Model utama, lalu pembanding; lanjut otomatis dari `last.pt` |
+| 6. Evaluasi | `HASIL.md` per model, `PERBANDINGAN.md`, dan `examwatch_lite_results.zip` |
 
-Folder `dataset/`, `data/`, dan `local_outputs/` diabaikan Git. Untuk pemeriksaan pipeline CPU dengan data sintetis, jalankan `python -m unittest discover -s tests`.
+### Kaggle
+
+1. Impor `examwatch_lite.ipynb` (*File → Import Notebook*), pilih *Add Input* → `raajanwankhade/oep-dataset`, set *Accelerator* ke **GPU**, dan nyalakan *Internet*. Internet hanya dibutuhkan untuk mengunduh bobot ImageNet pembanding; tanpa Internet, pembanding dilewati dengan pesan.
+2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output.
+3. Unduh `examwatch_lite/run1/examwatch_lite_results.zip` dari panel Output. ZIP berisi `PERBANDINGAN.md` dan, untuk setiap model, `HASIL.md`, `best.pt`, metrik, grafik, serta prediksi per detik. `last.pt` dan gambar tidak ikut di dalamnya.
+
+### Lokal
+
+```bash
+python -m pip install -r requirements.txt   # plus FFmpeg dan FFprobe di PATH
+```
+
+Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/` dan hasil ke `local_outputs/<RUN_NAME>/`; ketiga folder ini diabaikan Git. Jika `data/` sudah berisi frame dari versi lama, frame itu dipakai ulang dan manifest-nya dibangun ulang.
+
+### Eksperimen dan resume
+
+- Menjalankan ulang dengan `RUN_NAME` yang sama akan melanjutkan dari `last.pt`. Jika training sudah selesai, notebook langsung lanjut ke evaluasi.
+- Mengubah hyperparameter pada `RUN_NAME` yang sama akan ditolak dengan pesan yang jelas. Untuk eksperimen baru, pakai `RUN_NAME` baru.
+- `workers` dan path boleh berbeda saat resume. `last.pt` dari Kaggle bisa dilanjutkan di tempat lain dengan mengisi `resume_from`, asalkan manifest-nya identik. Frame yang diekstrak ulang dengan FFmpeg lain bisa berbeda satu detik, dan dalam kasus itu notebook menolak dengan pesan jelas. Evaluasi sebaiknya dijalankan di tempat training. `best.pt` tidak bisa dipakai untuk resume; gunakan `last.pt`.
+
+### Tes
+
+```bash
+python -m unittest discover -s tests
+```
+
+Tes memuat sel `definitions` langsung dari notebook dan berjalan di CPU dengan data sintetis. Cakupannya:
+
+- label, kode, dan batas interval;
+- split per peserta;
+- metrik, smoothing, dan event;
+- ukuran model;
+- bukti bahwa model utama tidak pernah memakai bobot pralatih;
+- training, evaluasi, resume yang identik, dan perbandingan;
+- ekstraksi FFmpeg sungguhan. Tes ini dilewati jika FFmpeg tidak terpasang.
