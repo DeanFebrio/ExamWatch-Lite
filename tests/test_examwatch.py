@@ -368,7 +368,13 @@ class TrainingTest(unittest.TestCase):
                 summary, _ = quiet(pipeline.evaluate, main, latency_runs=2, final_test=True)
                 compression = json.loads((main / 'compression.json').read_text())['variants']
                 self.assertLess(compression['fp16']['artifact_bytes'], compression['fp32']['artifact_bytes'])
-                self.assertEqual(compression['fp16']['test']['frames'], 36)
+                # Exports are checked on a small validation sample only, never on test (CPU fp16 is very slow).
+                self.assertEqual(compression['fp16']['sample_frames'], 24)
+                self.assertNotIn('test', compression['fp16'])
+                self.assertLess(compression['fp32']['max_abs_score_diff'], 1e-4)
+                self.assertEqual(compression['fp32']['flag_agreement'], 1.0)
+                exported = json.loads((main / 'examwatch_fp16.json').read_text())
+                self.assertEqual(exported['threshold'], json.loads((main / 'summary.json').read_text())['threshold'])
 
             for name in pipeline.SHARE_FILES + ("last.pt",):
                 self.assertTrue((main / name).is_file(), name)
