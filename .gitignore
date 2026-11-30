@@ -11,3 +11,6 @@ __pycache__/
 last.pt
 *_predictions.csv
 *_errors.csv
+/kaggle results/
+*.ts
+/results/**/*.pt
