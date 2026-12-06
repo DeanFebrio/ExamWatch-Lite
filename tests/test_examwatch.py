@@ -167,6 +167,19 @@ class DataTest(unittest.TestCase):
 
 
 class MetricsTest(unittest.TestCase):
+    def test_recall_budget_ties_and_threshold_match_the_flags(self):
+        rows, labels = rows_for({'subjectA': [1, 0, 1, 0, 0], 'subjectB': [0, 0, 1, 0, 0]})
+        scores = [0.9, 0.8, 0.7, 0.6, 0.1, 0.2, 0.15, 0.6, 0.05, 0.01]
+        _, windows = pipeline.choose_postprocessing(rows, scores)
+        raw = windows[0]
+        self.assertEqual((raw['flagged_frames'], raw['true_positive_frames']), (3, 2))
+        self.assertEqual(raw['recall'], 2 / 3)
+        for rule in windows:
+            flags = pipeline.smooth_scores(rows, scores, rule['window_sec']) >= rule['threshold']
+            self.assertEqual(int(flags.sum()), rule['flagged_frames'])
+            self.assertEqual(int((flags & np.asarray(labels, dtype=bool)).sum()), rule['true_positive_frames'])
+            self.assertLessEqual(float(flags.mean()), pipeline.MAX_REVIEW_SHARE)
+
     def test_budget_single_class_subjects_and_csv_precision(self):
         rows, labels = rows_for({'subjectA': [1, 1, 1, 1], 'subjectB': [0, 0, 0, 0]})
         scores = [0.23333331, 0.15, 0.13, 0.11, 0.23333311, 0.11, 0.11, 0.11]

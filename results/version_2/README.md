@@ -1,20 +1,6 @@
 # Hasil validasi Kaggle v2: ExamWatch-Lite
 
-**CNN utama v2 menandai lebih sedikit video daripada v1, tetapi melewatkan lebih banyak detik beranotasi.** Pada durasi tinjauan yang sama, v1 menemukan 935 detik beranotasi dan v2 menemukan 750. Perbandingan ini memakai empat peserta validasi yang sama: 4.298 detik video, termasuk 1.384 detik di dalam interval anotasi. Arsip Kaggle v2 tidak memuat hasil test.
-
-## Perbandingan pada validasi
-
-| Metrik | CNN v1 dari nol | CNN v2 dari nol | MobileNetV3-Small v2, pembanding ImageNet |
-|---|---:|---:|---:|
-| AP gabungan, skor mentah | 0,608 | 0,434 | 0,519 |
-| AP rata-rata per peserta | 0,492 | 0,468 | 0,450 |
-| F1 gabungan | 0,633 | 0,483 | 0,481 |
-| F1 rata-rata per peserta | 0,560 | 0,439 | 0,358 |
-| Precision | 49,7% | 43,6% | 43,5% |
-| Recall | 87,1% | 54,2% | 53,9% |
-| Durasi video yang ditandai | 56,5% | 40,0% | 39,9% |
-
-Pada ambang masing-masing, CNN v1 menandai 2.427 detik dan CNN v2 menandai 1.719 detik. Agar durasinya setara, kami mengambil **1.719 skor v1 tertinggi** dari CSV prediksi validasi. Pada titik itu F1 v1 menjadi **0,603**, dibanding **0,483** untuk v2. Ini perhitungan ulang pada validasi; ambang dan jendela v2 juga dipilih pada validasi. Hasil tersebut belum mengukur performa pada peserta baru atau mengisolasi penyebab penurunan.
+Lihat [rangkuman lintas versi](../README.md#perbandingan-metrik-evaluasi) untuk tabel perbandingan v1, v2, dan v3. Folder ini menyimpan artefak asli validasi Kaggle v2; arsip Kaggle v2 tidak memuat hasil test.
 
 Di antara kedua model v2, CNN utama memperoleh F1 rata-rata per peserta lebih tinggi (0,439 vs 0,358). MobileNet memperoleh AP gabungan lebih tinggi dan menandai 68 dari 83 kejadian, dibanding 65 untuk CNN. Satu kejadian dihitung tertandai bila sedikitnya satu detik dalam rentang anotasi mendapat flag. Untuk konteks, aturan tandai-semua memberi F1 gabungan 0,487 tetapi mengharuskan peninjau membuka seluruh video.
 
