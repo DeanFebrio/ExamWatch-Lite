@@ -79,6 +79,19 @@ def rows_for(subject_labels):
 
 
 class NotebookTest(unittest.TestCase):
+    def test_postprocessing_available_before_first_training_call(self):
+        scope = {}
+        for cell in code_cells():
+            if cell['id'] == 'run-train-main':
+                break
+            if 'definitions' in cell['metadata'].get('tags', []):
+                exec(''.join(cell['source']), scope)
+        else:
+            self.fail('Missing training entry point')
+        rows, _ = rows_for({'subject1': [0, 1, 0]})
+        choice, _ = scope['choose_postprocessing'](rows, [0.1, 0.9, 0.2])
+        self.assertEqual(choice['recall'], 1.0)
+
     def test_every_code_cell_compiles(self):
         for cell in code_cells():
             compile("".join(cell["source"]), f"{NOTEBOOK.name}:{cell['id']}", "exec")
