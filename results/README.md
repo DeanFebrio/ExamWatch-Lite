@@ -4,6 +4,8 @@
 
 ## Konfigurasi dan perubahan per versi
 
+**Eksperimen v4 (belum dijalankan di Kaggle).** Dua CNN dari nol memakai arsitektur, LR, seed, split dan aturan seleksi yang sama. Hanya run `oep_v4` menyamakan total bobot tiap kejadian positif saat training; `oep_v4_control` memakai bobot frame biasa. Prediksi validasi v3 tanpa smoothing pada 1.719 detik teratas menemukan **67/83 kejadian**, recall rata-rata peserta **53,62%**, dan **441 klip**. Target praktis v4: **minimal 72/83 kejadian**, maksimal 40% durasi, tanpa penurunan recall rata-rata peserta atau kenaikan klip/jam dari acuan. Laporkan hasil kedua run meskipun target gagal. Klaim generalisasi memerlukan evaluasi berpasangan per peserta pada test setelah konfigurasi dibekukan.
+
 | Versi / model | Input dan augmentasi train | LR awal | Epoch maks. / warmup / patience | Epoch dijalankan / terpilih | Pemilihan checkpoint dan aturan flag |
 |---|---|---:|---|---|---|
 | Kaggle v1 / CNN utama | 192 × 192, padding persegi, normalisasi ImageNet, crop, flip, rotasi, color jitter dan random erasing | 0,002 | 50 / 3 / 10 | 35 / 25 | F1 gabungan validasi; satu frame, tanpa batas durasi flag |

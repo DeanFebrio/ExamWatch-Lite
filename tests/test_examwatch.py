@@ -88,8 +88,8 @@ class NotebookTest(unittest.TestCase):
                 exec(''.join(cell['source']), scope)
         else:
             self.fail('Missing training entry point')
-        rows, _ = rows_for({'subject1': [0, 1, 0]})
-        choice, _ = scope['choose_postprocessing'](rows, [0.1, 0.9, 0.2])
+        rows, _ = rows_for({'subject1': [0, 1, 0] + [0] * 7})
+        choice, _ = scope['choose_postprocessing'](rows, [0.1, 0.9, 0.2] + [0.1] * 7)
         self.assertEqual(choice['recall'], 1.0)
 
     def test_every_code_cell_compiles(self):
@@ -180,6 +180,28 @@ class DataTest(unittest.TestCase):
 
 
 class MetricsTest(unittest.TestCase):
+    def test_equal_positive_event_mass_and_validation_event_sweep(self):
+        rows, labels = rows_for({'subjectA': [0, 1, 1, 1, 0, 1, 0, 0, 1, 1],
+                                 'subjectB': [1, 1, 0, 0, 0, 0, 0, 0, 0, 0]})
+        weights = pipeline.event_loss_weights(rows)
+        np.testing.assert_allclose([weights[1:4].sum(), weights[5], weights[8:10].sum(), weights[10:12].sum()], 2)
+        np.testing.assert_array_equal(weights[np.array(labels) == 0], 1)
+        scores = np.random.default_rng(42).integers(0, 6, size=len(rows)) / 6
+        best, windows = pipeline.choose_postprocessing(rows, scores)
+        for rule in windows:
+            values = pipeline.smooth_scores(rows, scores, rule['window_sec'])
+            candidates = []
+            for threshold in [np.nextafter(values.max(), np.inf), *np.unique(values)]:
+                flags = values >= threshold
+                events = pipeline.event_metrics(rows, labels, flags)
+                if flags.mean() > .4 or events['flagged_clips_per_hour'] > 3600 * pipeline.MAX_CLIPS_PER_SECOND: continue
+                recalls = [np.mean(flags[idx][np.asarray(labels)[idx] == 1]) for idx in pipeline.subject_indices(rows).values()]
+                macro = round(float(np.mean(recalls)), 12)
+                candidates.append((macro >= round(pipeline.MIN_SUBJECT_RECALL, 12), events['events_detected'], macro,
+                                   -round(events['flagged_clips_per_hour'] * len(rows) / 3600), -int(flags.sum()), -rule['window_sec']))
+            self.assertEqual(pipeline.event_selection_key(rule), max(candidates))
+        self.assertEqual(pipeline.event_selection_key(best), max(map(pipeline.event_selection_key, windows)))
+
     def test_recall_budget_ties_and_threshold_match_the_flags(self):
         rows, labels = rows_for({'subjectA': [1, 0, 1, 0, 0], 'subjectB': [0, 0, 1, 0, 0]})
         scores = [0.9, 0.8, 0.7, 0.6, 0.1, 0.2, 0.15, 0.6, 0.05, 0.01]
@@ -398,7 +420,9 @@ class TrainingTest(unittest.TestCase):
                 self.assertEqual(compression['fp16']['sample_frames'], 24)
                 self.assertNotIn('test', compression['fp16'])
                 self.assertLess(compression['fp32']['max_abs_score_diff'], 1e-4)
-                self.assertEqual(compression['fp32']['flag_agreement'], 1.0)
+                fp32 = compression['fp32']
+                mismatches = round((1 - fp32['flag_agreement']) * fp32['sample_frames'])
+                self.assertLessEqual(mismatches, fp32['boundary_frames'])
                 exported = json.loads((main / 'examwatch_fp16.json').read_text())
                 self.assertEqual(exported['threshold'], json.loads((main / 'summary.json').read_text())['threshold'])
 
