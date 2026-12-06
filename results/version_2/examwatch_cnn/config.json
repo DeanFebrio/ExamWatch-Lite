@@ -1,0 +1,82 @@
+{
+  "architecture": "examwatch_cnn",
+  "data_dir": "/tmp/examwatch_frames",
+  "output_dir": "/kaggle/working/examwatch_lite/oep_v2/examwatch_cnn",
+  "image_height": 144,
+  "image_width": 192,
+  "batch_size": 64,
+  "epochs": 50,
+  "warmup_epochs": 3,
+  "patience": 10,
+  "learning_rate": 0.002,
+  "weight_decay": 0.05,
+  "label_smoothing": 0.05,
+  "seed": 42,
+  "split_seed": 42,
+  "workers": 4,
+  "resume_from": null,
+  "time_limit_minutes": 66.57337362316666,
+  "platform": "Kaggle",
+  "versions": {
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "numpy": "2.1.3",
+    "Pillow": "13.0.0",
+    "scikit-learn": "1.6.1",
+    "matplotlib": "3.10.0",
+    "python": "3.13.16",
+    "cuda": "13.0",
+    "device": "cuda",
+    "gpu": "Tesla T4"
+  },
+  "current_session": {
+    "platform": "Kaggle",
+    "versions": {
+      "torch": "2.11.0+cu130",
+      "torchvision": "0.26.0+cu130",
+      "numpy": "2.1.3",
+      "Pillow": "13.0.0",
+      "scikit-learn": "1.6.1",
+      "matplotlib": "3.10.0",
+      "python": "3.13.16",
+      "cuda": "13.0",
+      "device": "cuda",
+      "gpu": "Tesla T4"
+    }
+  },
+  "pretrained_weights": null,
+  "parameters": 545405,
+  "macs": 32974080,
+  "selection": "epoch: validation subject-macro AP; causal smoothing + threshold: positive-subject F1 under validation review budget",
+  "lr_schedule": {
+    "type": "linear_warmup_cosine",
+    "final_ratio": 0.01,
+    "per_step": true
+  },
+  "grad_clip_norm": 2.0,
+  "positive_weight": 3.0449344125034887,
+  "augmentation": [
+    "horizontal_flip",
+    "color_jitter(0.3, 0.3, 0.2)"
+  ],
+  "preprocessing": {
+    "frames_per_second": 1,
+    "rgb": true,
+    "resize": "whole frame, no padding",
+    "mean": [
+      0.5,
+      0.5,
+      0.5
+    ],
+    "std": [
+      0.5,
+      0.5,
+      0.5
+    ]
+  },
+  "labels": {
+    "0": "outside_annotated_interval",
+    "1": "inside_annotated_interval"
+  },
+  "manifest_sha256": "60b59c4bb9447610fcd961f0ee6685991c3b864fd70560c7e7238ea5d69cd67e"
+}

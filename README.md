@@ -59,6 +59,8 @@ Aturan model:
 
 ## 4. Performance Analysis
 
+**[Hasil validasi Kaggle v2](results/version_2/README.md).** Pada empat peserta validasi, CNN utama v2 memperoleh F1 gabungan 0,483 dengan 40,0% durasi ditandai. Laporan membandingkannya dengan v1 pada durasi tinjauan yang sama dan menyertakan konfigurasi, grafik, serta hasil kompresi. Hasil test v2 belum tersedia.
+
 **Kaggle v1** memakai input persegi 192 × 192 dan hanya CNN dari nol. Pada 6.345 detik test, F1 0,443 (tandai semua: 0,434); 74,0% video ditandai. Ini bukan hasil pipeline 192 × 144. Enam peserta test v2 pernah dipakai di v1 sehingga bukan holdout baru. Lihat [hasil eksperimen](results/README.md) untuk membedakan run.
 
 Simpan artefak terpilih sesuai petunjuk di [`results/`](results/) dan [`models/`](models/). Jangan commit video, frame, manifest asli, atau output sel berisi gambar peserta. Kaggle mencantumkan lisensi dataset sebagai *Unknown*, jadi periksa izin sumber sebelum membagikan data turunan atau bobot.

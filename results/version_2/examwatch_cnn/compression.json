@@ -1,0 +1,31 @@
+{
+  "device": "CPU host",
+  "embedded_tested": false,
+  "sample_frames": 200,
+  "validation_rule": {
+    "window_sec": 3,
+    "threshold": 0.3689422607421875,
+    "subject_mean_f1": 0.4391710633219388,
+    "flagged_share": 0.399953466728711
+  },
+  "variants": {
+    "fp32": {
+      "artifact_bytes": 2609072,
+      "weights_and_buffers_bytes": 2228356,
+      "runtime": "TorchScript CPU, batch 1, one thread",
+      "model_median_ms": 4.245729499984918,
+      "sample_frames": 200,
+      "max_abs_score_diff": 2.384185791015625e-07,
+      "flag_agreement": 1.0
+    },
+    "fp16": {
+      "artifact_bytes": 1498688,
+      "weights_and_buffers_bytes": 1114314,
+      "runtime": "TorchScript CPU, batch 1, one thread",
+      "model_median_ms": 64.71746650004206,
+      "sample_frames": 200,
+      "max_abs_score_diff": 0.0016717910766601562,
+      "flag_agreement": 1.0
+    }
+  }
+}
