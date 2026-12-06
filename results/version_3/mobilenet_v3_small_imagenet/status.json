@@ -1,0 +1,7 @@
+{
+  "protocol": 3,
+  "finished": true,
+  "epochs_done": 10,
+  "best_epoch": 5,
+  "reason": "patience"
+}
