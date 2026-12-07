@@ -4,7 +4,9 @@
 
 ## Konfigurasi dan perubahan per versi
 
-**Eksperimen v4 (belum dijalankan di Kaggle).** Dua CNN dari nol memakai arsitektur, LR, seed, split dan aturan seleksi yang sama. Hanya run `oep_v4` menyamakan total bobot tiap kejadian positif saat training; `oep_v4_control` memakai bobot frame biasa. Prediksi validasi v3 tanpa smoothing pada 1.719 detik teratas menemukan **67/83 kejadian**, recall rata-rata peserta **53,62%**, dan **441 klip**. Target praktis v4: **minimal 72/83 kejadian**, maksimal 40% durasi, tanpa penurunan recall rata-rata peserta atau kenaikan klip/jam dari acuan. Laporkan hasil kedua run meskipun target gagal. Klaim generalisasi memerlukan evaluasi berpasangan per peserta pada test setelah konfigurasi dibekukan.
+**V4 mendeteksi 58 dari 83 kejadian validasi (69,9%); target minimal 72 belum tercapai.** Acuan v3 tanpa smoothing menemukan 67 kejadian dalam 441 klip. V4 menghasilkan 214 klip, menaikkan recall rata-rata peserta dari 53,62% menjadi 57,91%, dan menandai 1.718 dari 4.298 detik (39,97%). Ketiga syarat pendamping terpenuhi, tetapi v4 melewatkan sembilan kejadian lebih banyak dari acuan. Dibanding aturan resmi v3 dengan smoothing 15 detik, v4 menemukan empat kejadian lebih banyak (58 vs 54), dengan F1 per frame lebih rendah (0,584 vs 0,644).
+
+Run `oep_v4` menyamakan total bobot tiap kejadian positif saat training. Hasil `oep_v4_control` dengan bobot frame biasa belum tersedia, sehingga pengaruh pembobotan belum dapat dipisahkan dari perubahan aturan seleksi. Pembanding MobileNet dinonaktifkan pada run ini.
 
 | Versi / model | Input dan augmentasi train | LR awal | Epoch maks. / warmup / patience | Epoch dijalankan / terpilih | Pemilihan checkpoint dan aturan flag |
 |---|---|---:|---|---|---|
@@ -13,6 +15,7 @@
 | [Kaggle v2 / MobileNet pembanding](version_2/mobilenet_v3_small_imagenet/config.json) | 192 × 144, frame utuh, normalisasi ImageNet, flip dan color jitter | 0,001 | 20 / 1 / 5 | 8 / 3 | Sama dengan CNN v2 |
 | [Kaggle v3 / CNN utama](version_3/examwatch_cnn/config.json) | Sama dengan CNN v2 | 0,001 | 50 / 3 / 10 | [22 / 12](version_3/examwatch_cnn/status.json) | Recall gabungan tertinggi pada maksimal 40% durasi validasi; jendela 15 detik, ambang 0,209149 |
 | [Kaggle v3 / MobileNet pembanding](version_3/mobilenet_v3_small_imagenet/config.json) | Sama dengan MobileNet v2 | 0,001 | 20 / 1 / 5 | [10 / 5](version_3/mobilenet_v3_small_imagenet/status.json) | Kriteria sama dengan CNN v3; jendela 15 detik, ambang 0,454332 |
+| [Kaggle v4 / CNN utama](version_4/examwatch_cnn/config.json) | Sama dengan CNN v2; loss berbobot per kejadian | 0,001 | 50 / 3 / 10 | [26 / 16](version_4/examwatch_cnn/status.json) | Cakupan kejadian dengan batas durasi, klip dan recall peserta; jendela 3 detik, ambang 0,271038 |
 
 Ketiga run Kaggle memakai batch 64 dan seed 42. V2 dan v3 mempertahankan split per peserta (14 train, 4 validasi, 6 test), 1 FPS, serta ukuran input yang sama. Di v3, setiap epoch mencatat recall gabungan, recall rata-rata peserta positif, persentase video yang ditandai, jumlah detik positif yang ditemukan dan AP. Jika recall gabungan seri, pilih recall rata-rata peserta positif lebih tinggi, lalu lebih sedikit flag. Bila aturan per jendela masih seri, pakai jendela yang lebih pendek. Kedua model v3 berhenti karena `patience`.
 
@@ -28,6 +31,7 @@ V3 mengubah learning rate CNN dan kriteria checkpoint sekaligus. Untuk mengukur 
 | Kaggle v2 / MobileNet pembanding | Validasi, ambang v2 | 0,519 | 0,450 | 0,481 | 0,358 | 43,5% | 53,9% | 39,9% | 746 / 1.384 |
 | [Kaggle v3 / CNN utama](version_3/examwatch_cnn/validation_metrics.json) | Validasi, ambang v3 | 0,564 | 0,474 | 0,644 | 0,528 | 58,1% | 72,2% | 40,0% | 999 / 1.384 |
 | [Kaggle v3 / MobileNet pembanding](version_3/mobilenet_v3_small_imagenet/validation_metrics.json) | Validasi, ambang v3 | 0,544 | 0,405 | 0,551 | 0,334 | 49,8% | 61,8% | 40,0% | 855 / 1.384 |
+| [Kaggle v4 / CNN utama](version_4/examwatch_cnn/validation_metrics.json) | Validasi, ambang v4 | 0,565 | 0,506 | 0,584 | 0,467 | 52,7% | 65,5% | 40,0% | 906 / 1.384 |
 | Pilot CPU v2 / CNN utama | Validasi, satu epoch | 0,430 | 0,416 | 0,404 | 0,394 | 46,3% | 35,9% | 25,0% | 497 / 1.384 |
 | Pilot CPU v2 / MobileNet pembanding | Validasi, satu epoch | 0,529 | 0,419 | 0,491 | 0,270 | 56,3% | 43,5% | 24,9% | 602 / 1.384 |
 | Kaggle v1 / CNN utama | Test, ambang dari validasi | 0,374 | 0,341 | 0,443 | 0,405 | 30,4% | 81,3% | 74,0% | 1.430 / 1.759 |
@@ -35,6 +39,8 @@ V3 mengubah learning rate CNN dan kriteria checkpoint sekaligus. Untuk mengukur 
 **Pada durasi tinjauan yang sama (1.719 dari 4.298 detik validasi), CNN v3 menemukan 999 detik beranotasi: 249 lebih banyak dari v2 dan 64 lebih banyak dari v1.** Baris v1 pada durasi tersebut dihitung ulang dari 1.719 skor tertingginya. V1 tetap memiliki AP mentah tertinggi (0,608); AP menilai urutan skor di semua ambang, sedangkan recall di sini menilai satu batas tinjauan. Hasil ketiga versi berasal dari empat peserta validasi yang sama. Belum ada hasil test v2 atau v3.
 
 ## Artefak eksperimen
+
+- **Kaggle v4:** [hasil validasi CNN](version_4/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_4/examwatch_cnn/history.csv), dan [uji kompresi](version_4/examwatch_cnn/compression.json). Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, tetapi latensi naik dari 4,31 menjadi 66,10 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Belum tersedia hasil test v4 atau pengukuran embedded.
 
 - **Kaggle v1:** `examwatch_results.zip` pada arsip privat `kaggle results/version 1/`.
 - **Kaggle v2:** [konfigurasi, CSV per epoch, grafik dan metrik](version_2/README.md). Pada CPU host, kompresi FP16 CNN memperkecil artefak dari 2,61 MB menjadi 1,50 MB. Latensi median model naik dari 4,25 ms menjadi 64,72 ms per frame. Pengujian embedded belum dilakukan.
