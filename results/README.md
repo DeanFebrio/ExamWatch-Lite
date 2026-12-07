@@ -47,7 +47,7 @@ V3 mengubah learning rate CNN dan kriteria checkpoint sekaligus. Untuk mengukur 
 
 ## Artefak eksperimen
 
-- **Kaggle v5 kontrol:** [hasil validasi CNN](version_5/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_5/examwatch_cnn/history.csv), dan [uji kompresi](version_5/examwatch_cnn/compression.json). Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, tetapi latensi median naik dari 5,05 menjadi 69,50 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Perangkat embedded belum diuji.
+- **Kaggle v5 kontrol:** [hasil validasi CNN](version_5/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_5/examwatch_cnn/history.csv), dan [uji kompresi](version_5/examwatch_cnn/compression.json) berasal dari arsip privat `kaggle results/version 5/examwatch_lite/oep_v5_control/examwatch_validation_oep_v5_control.zip`. Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, tetapi latensi median naik dari 5,05 menjadi 69,50 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Perangkat embedded belum diuji.
 - **Kaggle v4:** [hasil validasi CNN](version_4/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_4/examwatch_cnn/history.csv), dan [uji kompresi](version_4/examwatch_cnn/compression.json). Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, tetapi latensi naik dari 4,31 menjadi 66,10 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Belum tersedia hasil test v4 atau pengukuran embedded.
 
 - **Kaggle v1:** `examwatch_results.zip` pada arsip privat `kaggle results/version 1/`.
