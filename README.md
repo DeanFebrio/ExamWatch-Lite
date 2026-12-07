@@ -59,7 +59,7 @@ Aturan model:
 
 ## 4. Performance Analysis
 
-**[Hasil eksperimen v1 sampai v5 dan target v6](results/README.md)** memuat konfigurasi dan metrik validasi per versi. Hasil test hanya tersedia untuk v1.
+**[Hasil eksperimen v1 sampai v6](results/README.md)** memuat konfigurasi dan metrik validasi per versi. Hasil test hanya tersedia untuk v1.
 
 **Kaggle v1** memakai input persegi 192 × 192 dan hanya CNN dari nol. Pada 6.345 detik test, F1 0,443 (tandai semua: 0,434); 74,0% video ditandai. Ini bukan hasil pipeline 192 × 144. Enam peserta test v2 pernah dipakai di v1 sehingga bukan holdout baru. Lihat [hasil eksperimen](results/README.md) untuk membedakan run.
 

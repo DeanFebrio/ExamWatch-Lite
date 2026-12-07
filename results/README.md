@@ -4,7 +4,11 @@
 
 ## Konfigurasi dan perubahan per versi
 
-**V6 (menunggu hasil Kaggle).** `oep_v6_motion` memakai RGB dan satu kanal selisih intensitas dari detik sebelumnya; `oep_v6_control` memakai RGB saja. Keduanya mempertahankan split, seed, loss dan aturan seleksi v5. Target awal adalah akurasi validasi 75%, dengan 80% sebagai sasaran lanjutan. Keduanya mensyaratkan minimal 58/83 kejadian, recall gabungan ≥65%, recall rata-rata peserta ≥53,62%, maksimal 40% durasi dan 441 klip pada split referensi.
+**V6 gerak mencapai akurasi validasi 72,75%, hanya satu detik prediksi benar lebih banyak dari v5 kontrol (72,73%).** V6 memenuhi syarat deteksi dan tinjauan: 58/83 kejadian, recall per detik 68,28% (minimum 65%), recall rata-rata peserta 56,27% (minimum 53,62%), 39,02% durasi ditandai (maksimum 40%), dan 75 klip (maksimum 441). Dibanding v5, jumlah kejadian sama dan jumlah klip turun dari 145 ke 75, tetapi durasi yang ditandai bertambah 39 detik: 20 detik beranotasi dan 19 detik di luar anotasi. Recall `subject5` naik dari 11,19% ke 15,73%, sementara `subject11` turun dari 43,69% ke 36,89%.
+
+Checkpoint epoch 5 memenuhi syarat pendamping, tetapi belum mencapai target akurasi 75% atau 80%. Angka diagnostik tertinggi pada epoch 13 adalah 77,83% dengan hanya 35/83 kejadian, recall per detik 55,78%, dan recall rata-rata peserta 43,77%. Aturan itu tidak memenuhi syarat seleksi.
+
+`oep_v6_motion` memakai RGB dan satu kanal selisih intensitas dari detik sebelumnya. Pembanding `oep_v6_control` (RGB saja) belum tersedia, sehingga perubahan jumlah klip belum bisa dikaitkan dengan fitur gerak; jendela smoothing juga berubah dari 3 menjadi 9 detik. Pembanding MobileNet dinonaktifkan dan hasil test v6 belum tersedia.
 
 Audit prediksi v5 menunjukkan `subject18` menyumbang 526 dari 713 detik alarm palsu, sedangkan `subject5` menyumbang 254 dari 459 detik positif yang terlewat. Pada ekstraksi lokal dengan detik dan label yang cocok, median perubahan intensitas seluruh frame `subject18` serupa pada detik positif yang tertangkap dan pada alarm palsu. V6 mempertahankan lokasi perubahan di kanal gerak agar CNN dapat menguji apakah pola gerak lokal membantu.
 
@@ -25,6 +29,7 @@ Run `oep_v4` menyamakan total bobot tiap kejadian positif saat training. Hasil `
 | [Kaggle v3 / MobileNet pembanding](version_3/mobilenet_v3_small_imagenet/config.json) | Sama dengan MobileNet v2 | 0,001 | 20 / 1 / 5 | [10 / 5](version_3/mobilenet_v3_small_imagenet/status.json) | Kriteria sama dengan CNN v3; jendela 15 detik, ambang 0,454332 |
 | [Kaggle v4 / CNN utama](version_4/examwatch_cnn/config.json) | Sama dengan CNN v2; loss berbobot per kejadian | 0,001 | 50 / 3 / 10 | [26 / 16](version_4/examwatch_cnn/status.json) | Cakupan kejadian dengan batas durasi, klip dan recall peserta; jendela 3 detik, ambang 0,271038 |
 | [Kaggle v5 / CNN kontrol](version_5/examwatch_cnn/config.json) | Sama dengan CNN v2; tanpa pembobotan per kejadian | 0,001 | 50 / 3 / 10 | [15 / 5](version_5/examwatch_cnn/status.json) | Akurasi tertinggi dengan batas deteksi dan tinjauan; jendela 3 detik, ambang 0,676320 |
+| [Kaggle v6 / CNN gerak](version_6/examwatch_cnn/config.json) | 192 × 144, RGB + selisih intensitas, flip dan color jitter bersama pada pasangan frame | 0,001 | 50 / 3 / 10 | [15 / 5](version_6/examwatch_cnn/status.json) | Kriteria sama dengan CNN v5; jendela 9 detik, ambang 0,608800 |
 
 Ketiga run Kaggle memakai batch 64 dan seed 42. V2 dan v3 mempertahankan split per peserta (14 train, 4 validasi, 6 test), 1 FPS, serta ukuran input yang sama. Di v3, setiap epoch mencatat recall gabungan, recall rata-rata peserta positif, persentase video yang ditandai, jumlah detik positif yang ditemukan dan AP. Jika recall gabungan seri, pilih recall rata-rata peserta positif lebih tinggi, lalu lebih sedikit flag. Bila aturan per jendela masih seri, pakai jendela yang lebih pendek. Kedua model v3 berhenti karena `patience`.
 
@@ -43,6 +48,8 @@ V3 mengubah learning rate CNN dan kriteria checkpoint sekaligus. Untuk mengukur 
 | [Kaggle v4 / CNN utama](version_4/examwatch_cnn/validation_metrics.json) | Validasi, ambang v4 | 0,565 | 0,506 | 0,584 | 0,467 | 52,7% | 65,5% | 40,0% | 906 / 1.384 | 69,99% |
 | [Kaggle v5 / CNN kontrol](version_5/examwatch_cnn/validation_metrics.json) | Validasi, ambang v5 | 0,578 | 0,491 | 0,612 | 0,505 | 56,5% | 66,8% | 38,1% | 925 / 1.384 | 72,73% |
 | Kaggle v5 / CNN berbobot kejadian | Validasi, menunggu run | — | — | — | — | — | — | — | — | — |
+| [Kaggle v6 / CNN gerak](version_6/examwatch_cnn/validation_metrics.json) | Validasi, ambang v6 | 0,578 | 0,493 | 0,617 | 0,513 | 56,4% | 68,3% | 39,0% | 945 / 1.384 | 72,75% |
+| Kaggle v6 / CNN kontrol | Validasi, menunggu run | — | — | — | — | — | — | — | — | — |
 | Pilot CPU v2 / CNN utama | Validasi, satu epoch | 0,430 | 0,416 | 0,404 | 0,394 | 46,3% | 35,9% | 25,0% | 497 / 1.384 | 65,94% |
 | Pilot CPU v2 / MobileNet pembanding | Validasi, satu epoch | 0,529 | 0,419 | 0,491 | 0,270 | 56,3% | 43,5% | 24,9% | 602 / 1.384 | 70,94% |
 | Kaggle v1 / CNN utama | Test, ambang dari validasi | 0,374 | 0,341 | 0,443 | 0,405 | 30,4% | 81,3% | 74,0% | 1.430 / 1.759 | 43,33% |
@@ -51,6 +58,7 @@ V3 mengubah learning rate CNN dan kriteria checkpoint sekaligus. Untuk mengukur 
 
 ## Artefak eksperimen
 
+- **Kaggle v6 gerak:** [hasil validasi CNN](version_6/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_6/examwatch_cnn/history.csv), dan [uji kompresi](version_6/examwatch_cnn/compression.json) berasal dari arsip privat `kaggle results/version 6/examwatch_lite/oep_v6_motion/examwatch_validation_oep_v6_motion.zip`. Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, sementara latensi median model naik dari 4,74 menjadi 67,03 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Perangkat embedded belum diuji.
 - **Kaggle v5 kontrol:** [hasil validasi CNN](version_5/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_5/examwatch_cnn/history.csv), dan [uji kompresi](version_5/examwatch_cnn/compression.json) berasal dari arsip privat `kaggle results/version 5/examwatch_lite/oep_v5_control/examwatch_validation_oep_v5_control.zip`. Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, tetapi latensi median naik dari 5,05 menjadi 69,50 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Perangkat embedded belum diuji.
 - **Kaggle v4:** [hasil validasi CNN](version_4/examwatch_cnn/validation_metrics.json), [riwayat per epoch](version_4/examwatch_cnn/history.csv), dan [uji kompresi](version_4/examwatch_cnn/compression.json). Pada CPU host, FP16 memperkecil berkas dari 2,61 menjadi 1,50 MB, tetapi latensi naik dari 4,31 menjadi 66,10 ms/frame. Flag kedua ekspor cocok dengan acuan pada 200 frame sampel. Belum tersedia hasil test v4 atau pengukuran embedded.
 
