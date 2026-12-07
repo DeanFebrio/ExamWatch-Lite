@@ -46,11 +46,11 @@ Aturan model:
 4. **Training.**
    - Optimizer AdamW, loss weighted BCE dengan `pos_weight` dari train, dan label smoothing 0,05. Langkah dengan loss atau gradien non-finite dilewati, dan checkpoint dengan bobot non-finite ditolak.
    - Augmentasi hanya pada train. Learning rate memakai warmup linear lalu cosine decay per step.
-   - V4: batch 64, learning rate 0,001, maksimal 50 epoch, patience 10 setelah warmup. Setiap rentang positif train mendapat total bobot sampel yang sama: bobot per detik = panjang rata-rata kejadian / panjang kejadian. Bobot negatif tetap 1. Control menggunakan BCE biasa dengan `pos_weight` yang sama.
-   - Epoch, jendela dan ambang dipilih berdasarkan jumlah kejadian validasi yang terdeteksi pada batas 40% durasi dan 369,38 klip/jam (441 klip dalam 4.298 detik). Prioritaskan kandidat dengan recall rata-rata peserta positif minimal setara acuan v3 (53,62%); jika tidak ada, laporkan kandidat terbaik sebagai belum memenuhi syarat. Jika seri, prioritaskan recall peserta, lalu lebih sedikit klip, detik, dan jendela lebih pendek.
+   - V5: batch 64, learning rate 0,001, maksimal 50 epoch, patience 10. Kontrol memakai BCE berbobot kelas. Run `event` memakai `pos_weight` yang sama dan menyamakan total bobot tiap kejadian positif di train.
+   - Pilih akurasi per detik tertinggi di antara kandidat yang menandai maksimal 40% durasi dan 441 klip per 4.298 detik, mendeteksi minimal 58/83 kejadian, dengan recall gabungan ≥65% dan recall rata-rata peserta positif ≥53,62% (ambang persis dari acuan v3). Jika tidak ada yang layak, simpan hasil diagnostik dan jangan buka test. Pada akurasi sama, pilih recall peserta lebih tinggi, lalu lebih sedikit klip, detik, dan jendela lebih pendek.
    - `seed` (inisialisasi dan augmentasi) terpisah dari `split_seed`, sehingga seed training bisa diganti untuk mengukur variansi tanpa mengubah peserta di tiap split.
 5. **Evaluasi.**
-   - Jendela kausal 1, 3, 5, 9, atau 15 detik dan ambang dipilih di validasi dengan sasaran kejadian yang sama. Evaluasi menghitung ulang aturan pada CPU FP32, lalu memakainya tanpa perubahan pada test. Batas anggaran berlaku pada validasi; porsi aktual test bisa berbeda.
+   - Jendela kausal 1, 3, 5, 9, atau 15 detik dan ambang dipilih di validasi dengan sasaran akurasi yang sama. Evaluasi menghitung ulang aturan pada CPU FP32, lalu memakainya tanpa perubahan pada test. Batas anggaran berlaku pada validasi; porsi aktual test bisa berbeda.
    - AP gabungan dan AP rata-rata per peserta dihitung dari skor mentah. AP per peserta memakai peserta yang memiliki kedua kelas.
    - Hasil penandaan: F1, F1 rata-rata per peserta, precision, recall, porsi frame yang ditandai, kejadian beranotasi yang tertandai minimal sekali (baris anotasi yang bersambung digabung menjadi satu kejadian), dan menit positif-palsu per jam video.
    - Rincian per peserta dan per kode perilaku, ditambah ukuran dan latensi CPU model.
@@ -83,7 +83,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 
 1. Impor `examwatch_lite.ipynb` (*File → Import Notebook*), pilih *Add Input* → `raajanwankhade/oep-dataset`, set *Accelerator* ke **GPU**, dan nyalakan *Internet*. Internet hanya dibutuhkan untuk mengunduh bobot ImageNet pembanding; tanpa Internet, pembanding dilewati dengan pesan.
 2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output.
-3. Run All dengan `EVENT_WEIGHTING=True` menghasilkan `examwatch_validation_oep_v4.zip`. Jalankan sesi kedua dengan `EVENT_WEIGHTING=False` untuk menghasilkan `examwatch_validation_oep_v4_control.zip`. Pertahankan seed, split dan hyperparameter yang sama. Bandingkan `validation_metrics.json` setelah kedua `status.json` menunjukkan `finished: true`. `v4_practical_target.passed` menilai target validasi pada split OEP referensi. Test hanya dibuka setelah aturan dibekukan dan `FINAL_TEST=True`.
+3. Jalankan v5 dengan `EVENT_WEIGHTING=False` (default) untuk `examwatch_validation_oep_v5_control.zip`, lalu `True` untuk `examwatch_validation_oep_v5_event.zip`. Bandingkan `validation_metrics.json` setelah kedua run selesai. Pada split referensi, `v5_accuracy_target.passed` mensyaratkan akurasi ≥75% dan seluruh batas deteksi; `v4_practical_target` tetap menilai target lama 72 kejadian. Ulangi konfigurasi terpilih dengan seed lain dan nama output baru sebelum membekukan aturan dan membuka test final.
 
 ### Lokal
 
@@ -94,7 +94,7 @@ python -m pip install -r requirements.txt   # plus FFmpeg dan FFprobe di PATH
 Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/` dan hasil ke `local_outputs/<RUN_NAME>/`; ketiga folder ini diabaikan Git. Untuk benchmark video-ke-flag, salin artefak `.ts` dan `.json` pasangannya, lalu jalankan pada mesin yang ingin diukur:
 
 ```bash
-python review_video.py local_outputs/oep_v4/examwatch_cnn/examwatch_fp16.ts dataset/subject1/Yousef1.avi --target host
+python review_video.py local_outputs/oep_v5_control/examwatch_cnn/examwatch_fp16.ts dataset/subject1/Yousef1.avi --target host
 ```
 
 Perintah mengukur pemrosesan offline termasuk ekstraksi JPEG sementara, decode, preprocessing, inferensi dan smoothing. RSS puncak adalah sampel proses Python beserta FFmpeg; persentase CPU hanya untuk proses Python. Jalankan lagi dengan `examwatch_fp32.ts` untuk perbandingan. Belum ada pengukuran pada papan embedded fisik.

@@ -197,10 +197,13 @@ class MetricsTest(unittest.TestCase):
                 if flags.mean() > .4 or events['flagged_clips_per_hour'] > 3600 * pipeline.MAX_CLIPS_PER_SECOND: continue
                 recalls = [np.mean(flags[idx][np.asarray(labels)[idx] == 1]) for idx in pipeline.subject_indices(rows).values()]
                 macro = round(float(np.mean(recalls)), 12)
-                candidates.append((macro >= round(pipeline.MIN_SUBJECT_RECALL, 12), events['events_detected'], macro,
+                recall = int((flags & np.asarray(labels, dtype=bool)).sum()) / sum(labels)
+                feasible = (macro >= round(pipeline.MIN_SUBJECT_RECALL, 12) and recall >= .65
+                            and events['events_detected'] / events['events'] >= 58 / 83)
+                candidates.append((feasible, float(np.mean(flags == labels)), macro,
                                    -round(events['flagged_clips_per_hour'] * len(rows) / 3600), -int(flags.sum()), -rule['window_sec']))
-            self.assertEqual(pipeline.event_selection_key(rule), max(candidates))
-        self.assertEqual(pipeline.event_selection_key(best), max(map(pipeline.event_selection_key, windows)))
+            self.assertEqual(pipeline.accuracy_selection_key(rule), max(candidates))
+        self.assertEqual(pipeline.accuracy_selection_key(best), max(map(pipeline.accuracy_selection_key, windows)))
 
     def test_recall_budget_ties_and_threshold_match_the_flags(self):
         rows, labels = rows_for({'subjectA': [1, 0, 1, 0, 0], 'subjectB': [0, 0, 1, 0, 0]})
@@ -227,6 +230,7 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual([int(r['score'] >= scores[0]) for r in table], [r['prediction'] for r in table])
         tied, _ = pipeline.choose_postprocessing(rows, [0.5] * len(rows))
         self.assertEqual(tied['flagged_share'], 0)
+        self.assertFalse(tied['feasible'])
 
     def test_threshold_includes_equal_scores(self):
         rows, labels = rows_for({"subjectA": [0, 1, 1, 0]})
@@ -390,7 +394,9 @@ class GuardTest(unittest.TestCase):
 
 class TrainingTest(unittest.TestCase):
     def test_train_evaluate_resume_and_compare(self):
-        with tempfile.TemporaryDirectory() as directory, \
+        # Random synthetic images exercise I/O and resume; OEP detection floors are tested in MetricsTest.
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(pipeline, 'MIN_FRAME_RECALL', 0), \
+                mock.patch.object(pipeline, 'MIN_EVENT_FRACTION', 0), mock.patch.object(pipeline, 'MIN_SUBJECT_RECALL', 0), \
                 mock.patch("torch.cuda.is_available", return_value=False):
             tmp = Path(directory)
             data = tmp / "data"
@@ -413,6 +419,9 @@ class TrainingTest(unittest.TestCase):
                 validation_only, _ = quiet(pipeline.evaluate, main, latency_runs=2)
                 self.assertEqual(validation_only['stage'], 'validation')
                 self.assertFalse((main / 'test_predictions.csv').exists())
+                with mock.patch.object(pipeline, 'MIN_FRAME_RECALL', 1.0), self.assertRaisesRegex(ValueError, 'No feasible'):
+                    quiet(pipeline.evaluate, main, latency_runs=2, final_test=True)
+                self.assertFalse((main / 'final_protocol.json').exists())
                 summary, _ = quiet(pipeline.evaluate, main, latency_runs=2, final_test=True)
                 compression = json.loads((main / 'compression.json').read_text())['variants']
                 self.assertLess(compression['fp16']['artifact_bytes'], compression['fp32']['artifact_bytes'])

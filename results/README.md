@@ -4,6 +4,8 @@
 
 ## Konfigurasi dan perubahan per versi
 
+**V5 (menunggu hasil Kaggle).** Target praktis: akurasi per detik ≥75% pada validasi, dengan minimal 58/83 kejadian, recall gabungan ≥65%, serta batas recall peserta, durasi dan jumlah klip seperti v4. Patokan akurasi: selalu negatif 67,80%, CNN v3 74,29%, CNN v4 69,99%. Bandingkan `oep_v5_control` dan `oep_v5_event` pada split, seed dan protokol identik. Hanya pembobotan kejadian saat training yang berbeda; target 80% belum terukur.
+
 **V4 mendeteksi 58 dari 83 kejadian validasi (69,9%); target minimal 72 belum tercapai.** Acuan v3 tanpa smoothing menemukan 67 kejadian dalam 441 klip. V4 menghasilkan 214 klip, menaikkan recall rata-rata peserta dari 53,62% menjadi 57,91%, dan menandai 1.718 dari 4.298 detik (39,97%). Ketiga syarat pendamping terpenuhi, tetapi v4 melewatkan sembilan kejadian lebih banyak dari acuan. Dibanding aturan resmi v3 dengan smoothing 15 detik, v4 menemukan empat kejadian lebih banyak (58 vs 54), dengan F1 per frame lebih rendah (0,584 vs 0,644).
 
 Run `oep_v4` menyamakan total bobot tiap kejadian positif saat training. Hasil `oep_v4_control` dengan bobot frame biasa belum tersedia, sehingga pengaruh pembobotan belum dapat dipisahkan dari perubahan aturan seleksi. Pembanding MobileNet dinonaktifkan pada run ini.
@@ -23,18 +25,20 @@ V3 mengubah learning rate CNN dan kriteria checkpoint sekaligus. Untuk mengukur 
 
 ## Perbandingan metrik evaluasi
 
-| Versi / model | Split dan aturan | AP mentah | AP per peserta | F1 gabungan | F1 per peserta | Precision | Recall | Video ditandai | Detik beranotasi ditemukan |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Kaggle v1 / CNN utama | Validasi, ambang asli | 0,608 | 0,492 | 0,633 | 0,560 | 49,7% | 87,1% | 56,5% | 1.206 / 1.384 |
-| Kaggle v1 / CNN utama | Validasi, 1.719 skor tertinggi | 0,608 | 0,492 | 0,603 | — | 54,4% | 67,6% | 40,0% | 935 / 1.384 |
-| Kaggle v2 / CNN utama | Validasi, ambang v2 | 0,434 | 0,468 | 0,483 | 0,439 | 43,6% | 54,2% | 40,0% | 750 / 1.384 |
-| Kaggle v2 / MobileNet pembanding | Validasi, ambang v2 | 0,519 | 0,450 | 0,481 | 0,358 | 43,5% | 53,9% | 39,9% | 746 / 1.384 |
-| [Kaggle v3 / CNN utama](version_3/examwatch_cnn/validation_metrics.json) | Validasi, ambang v3 | 0,564 | 0,474 | 0,644 | 0,528 | 58,1% | 72,2% | 40,0% | 999 / 1.384 |
-| [Kaggle v3 / MobileNet pembanding](version_3/mobilenet_v3_small_imagenet/validation_metrics.json) | Validasi, ambang v3 | 0,544 | 0,405 | 0,551 | 0,334 | 49,8% | 61,8% | 40,0% | 855 / 1.384 |
-| [Kaggle v4 / CNN utama](version_4/examwatch_cnn/validation_metrics.json) | Validasi, ambang v4 | 0,565 | 0,506 | 0,584 | 0,467 | 52,7% | 65,5% | 40,0% | 906 / 1.384 |
-| Pilot CPU v2 / CNN utama | Validasi, satu epoch | 0,430 | 0,416 | 0,404 | 0,394 | 46,3% | 35,9% | 25,0% | 497 / 1.384 |
-| Pilot CPU v2 / MobileNet pembanding | Validasi, satu epoch | 0,529 | 0,419 | 0,491 | 0,270 | 56,3% | 43,5% | 24,9% | 602 / 1.384 |
-| Kaggle v1 / CNN utama | Test, ambang dari validasi | 0,374 | 0,341 | 0,443 | 0,405 | 30,4% | 81,3% | 74,0% | 1.430 / 1.759 |
+| Versi / model | Split dan aturan | AP mentah | AP per peserta | F1 gabungan | F1 per peserta | Precision | Recall | Video ditandai | Detik beranotasi ditemukan | Akurasi |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:| ---: |
+| Kaggle v1 / CNN utama | Validasi, ambang asli | 0,608 | 0,492 | 0,633 | 0,560 | 49,7% | 87,1% | 56,5% | 1.206 / 1.384 | 67,45% |
+| Kaggle v1 / CNN utama | Validasi, 1.719 skor tertinggi | 0,608 | 0,492 | 0,603 | — | 54,4% | 67,6% | 40,0% | 935 / 1.384 | 71,31% |
+| Kaggle v2 / CNN utama | Validasi, ambang v2 | 0,434 | 0,468 | 0,483 | 0,439 | 43,6% | 54,2% | 40,0% | 750 / 1.384 | 62,70% |
+| Kaggle v2 / MobileNet pembanding | Validasi, ambang v2 | 0,519 | 0,450 | 0,481 | 0,358 | 43,5% | 53,9% | 39,9% | 746 / 1.384 | 62,59% |
+| [Kaggle v3 / CNN utama](version_3/examwatch_cnn/validation_metrics.json) | Validasi, ambang v3 | 0,564 | 0,474 | 0,644 | 0,528 | 58,1% | 72,2% | 40,0% | 999 / 1.384 | 74,29% |
+| [Kaggle v3 / MobileNet pembanding](version_3/mobilenet_v3_small_imagenet/validation_metrics.json) | Validasi, ambang v3 | 0,544 | 0,405 | 0,551 | 0,334 | 49,8% | 61,8% | 40,0% | 855 / 1.384 | 67,61% |
+| [Kaggle v4 / CNN utama](version_4/examwatch_cnn/validation_metrics.json) | Validasi, ambang v4 | 0,565 | 0,506 | 0,584 | 0,467 | 52,7% | 65,5% | 40,0% | 906 / 1.384 | 69,99% |
+| Pilot CPU v2 / CNN utama | Validasi, satu epoch | 0,430 | 0,416 | 0,404 | 0,394 | 46,3% | 35,9% | 25,0% | 497 / 1.384 | 65,94% |
+| Pilot CPU v2 / MobileNet pembanding | Validasi, satu epoch | 0,529 | 0,419 | 0,491 | 0,270 | 56,3% | 43,5% | 24,9% | 602 / 1.384 | 70,94% |
+| Kaggle v1 / CNN utama | Test, ambang dari validasi | 0,374 | 0,341 | 0,443 | 0,405 | 30,4% | 81,3% | 74,0% | 1.430 / 1.759 | 43,33% |
+| Kaggle v5 / CNN kontrol | Validasi, menunggu run | — | — | — | — | — | — | — | — | — |
+| Kaggle v5 / CNN berbobot kejadian | Validasi, menunggu run | — | — | — | — | — | — | — | — | — |
 
 **Pada durasi tinjauan yang sama (1.719 dari 4.298 detik validasi), CNN v3 menemukan 999 detik beranotasi: 249 lebih banyak dari v2 dan 64 lebih banyak dari v1.** Baris v1 pada durasi tersebut dihitung ulang dari 1.719 skor tertingginya. V1 tetap memiliki AP mentah tertinggi (0,608); AP menilai urutan skor di semua ambang, sedangkan recall di sini menilai satu batas tinjauan. Hasil ketiga versi berasal dari empat peserta validasi yang sama. Belum ada hasil test v2 atau v3.
 
