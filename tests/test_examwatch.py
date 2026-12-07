@@ -302,6 +302,36 @@ class MetricsTest(unittest.TestCase):
 
 
 class ModelTest(unittest.TestCase):
+    def test_motion_uses_only_adjacent_frames_with_shared_augmentation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dark = Image.new('RGB', (32, 32))
+            light = Image.new('RGB', (32, 32), 'white')
+            dark.save(root / 'dark.png')
+            light.save(root / 'light.png')
+            rows = [dict(subject_id=subject, timestamp_sec=second, frame_path=path, label=0)
+                    for subject, second, path in (('a', 0, 'dark.png'), ('a', 1, 'light.png'),
+                                                  ('a', 3, 'dark.png'), ('b', 0, 'light.png'),
+                                                  ('b', 1, 'light.png'))]
+            config = {**pipeline.DEFAULT_CONFIG, 'image_width': 32, 'image_height': 32}
+            rgb = pipeline.make_loader(root, rows, config).dataset
+            motion = pipeline.make_loader(root, rows, {**config, 'motion_input': True}).dataset
+            expected = torch.tensor([0., 1., 0., 0., 0.]).view(-1, 1, 1).expand(-1, 32, 32)
+            images = torch.stack([motion[i][0] for i in range(len(rows))])
+            torch.testing.assert_close(images[:, 3], expected, atol=0.0002, rtol=0)
+            for index in range(len(rows)):
+                torch.testing.assert_close(images[index, :3], rgb[index][0])
+            augmented = pipeline.make_loader(root, rows, {**config, 'motion_input': True}, training=True).dataset
+            rgb_augmented = pipeline.make_loader(root, rows, config, training=True).dataset
+            with torch.random.fork_rng(devices=[]):
+                rng = torch.get_rng_state()
+                frame = augmented[4][0]
+                after = torch.get_rng_state()
+                torch.set_rng_state(rng)
+                torch.testing.assert_close(frame[:3], rgb_augmented[4][0])
+                self.assertTrue(torch.equal(after, torch.get_rng_state()))
+                self.assertEqual(torch.count_nonzero(frame[3]).item(), 0)
+
     def test_transforms_keep_the_whole_frame(self):
         image = Image.new("RGB", (40, 30), (128, 128, 128))
         main, comparison = pipeline.MAIN_ARCHITECTURE, pipeline.COMPARISON_ARCHITECTURE
@@ -322,6 +352,18 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(tuple(model(torch.randn(2, 3, 48, 64)).shape), (2, 1))
         self.assertEqual(pipeline.count_parameters(model), 545_405)
         self.assertEqual(pipeline.count_macs(model, 144, 192), 32_974_080)
+        with torch.random.fork_rng(devices=[]):
+            rng = torch.get_rng_state()
+            rgb = pipeline.build_model(pipeline.MAIN_ARCHITECTURE).eval()
+            after = torch.get_rng_state()
+            torch.set_rng_state(rng)
+            motion = pipeline.build_model(pipeline.MAIN_ARCHITECTURE, motion_input=True).eval()
+            self.assertTrue(torch.equal(after, torch.get_rng_state()))
+        frame = torch.randn(2, 4, 48, 64)
+        with torch.no_grad():
+            torch.testing.assert_close(motion(frame), rgb(frame[:, :3]))
+        self.assertEqual(pipeline.count_parameters(motion), 545_549)
+        self.assertEqual(pipeline.count_macs(motion, 144, 192), 33_969_408)
         self.assertEqual(pipeline.DEFAULT_CONFIG["image_height"], 144)
         self.assertEqual(pipeline.DEFAULT_CONFIG["image_width"], 192)
         residual = [m for m in model.modules() if isinstance(m, pipeline.InvertedResidual) and m.use_residual]
@@ -403,7 +445,7 @@ class TrainingTest(unittest.TestCase):
             make_frames(data)
             config = {"data_dir": str(data), "output_dir": str(tmp / "runs" / "main"), "image_height": 48,
                       "image_width": 64, "batch_size": 8, "epochs": 2, "warmup_epochs": 1, "patience": 5,
-                      "workers": 0}
+                      "workers": 0, "motion_input": True}
             original_save = pipeline.save_checkpoint
 
             def keep_first_epoch(path, value):
@@ -434,17 +476,20 @@ class TrainingTest(unittest.TestCase):
                 self.assertLessEqual(mismatches, fp32['boundary_frames'])
                 exported = json.loads((main / 'examwatch_fp16.json').read_text())
                 self.assertEqual(exported['threshold'], json.loads((main / 'summary.json').read_text())['threshold'])
+                self.assertTrue(exported['motion_input'])
 
             for name in pipeline.SHARE_FILES + ("last.pt",):
                 self.assertTrue((main / name).is_file(), name)
             self.assertEqual(summary["architecture"], "examwatch_cnn")
             self.assertIsNone(summary["pretrained_weights"])
-            self.assertEqual(summary["parameters"], 545_405)
+            self.assertEqual(summary["parameters"], 545_549)
             self.assertIn(summary["smoothing_window_sec"], pipeline.SMOOTHING_WINDOWS)
             test = json.loads((main / "test_metrics.json").read_text(encoding="utf-8"))
             validation = json.loads((main / "validation_metrics.json").read_text(encoding="utf-8"))
             self.assertFalse(test["threshold_tuned_on_this_split"])
             self.assertTrue(validation["threshold_tuned_on_this_split"])
+            self.assertTrue(validation['motion_input'])
+            self.assertIsNone(validation['v6_accuracy_target']['stretch_passed'])
             self.assertEqual(len(test["per_subject"]), 6)
             self.assertEqual(sorted(test["per_code"]), ["1", "2", "3"])
             self.assertAlmostEqual(test["baselines"]["flag_every_frame_f1"], pipeline.flag_all_f1(0.5))
@@ -463,6 +508,7 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual((best["architecture"], best["pretrained_weights"]), ("examwatch_cnn", None))
             last = torch.load(main / "last.pt", weights_only=True)
             self.assertEqual((last["epoch"], last["finished"], len(last["history"])), (1, True, 2))
+            self.assertGreater(torch.count_nonzero(last['model']['features.0.0.weight'][:, 3]).item(), 0)
 
             # Evaluation refuses changed manifests.
             manifest = data / "subject1" / "manifest.csv"
@@ -485,6 +531,8 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual(len(torch.load(main / "last.pt", weights_only=True)["history"]), 2)
             with self.assertRaisesRegex(ValueError, "learning_rate"):
                 quiet(pipeline.train, {**config, "learning_rate": 0.01})
+            with self.assertRaisesRegex(ValueError, "motion_input"):
+                quiet(pipeline.train, {**config, "motion_input": False})
             with self.assertRaises(ValueError):
                 pipeline.train({**config, "weights_path": "x"})
             with self.assertRaisesRegex(ValueError, "not a last.pt"):
@@ -522,7 +570,8 @@ class TrainingTest(unittest.TestCase):
                 return REAL_COMPARISON_BUILDER(False)
 
             with mock.patch.object(pipeline, "mobilenet_v3_small_comparison", side_effect=offline_builder):
-                comparison, _ = quiet(pipeline.train, {**config, "architecture": pipeline.COMPARISON_ARCHITECTURE,
+                comparison, _ = quiet(pipeline.train, {**config, "motion_input": False,
+                                                        "architecture": pipeline.COMPARISON_ARCHITECTURE,
                                                        "output_dir": str(tmp / "runs" / "comparison")})
                 comparison_summary, _ = quiet(pipeline.evaluate, comparison, latency_runs=2, final_test=True)
             self.assertEqual(calls, [True, False])  # train (fresh) -> pretrained, evaluate -> from best.pt

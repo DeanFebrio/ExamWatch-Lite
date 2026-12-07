@@ -23,6 +23,9 @@ def benchmark(artifact, video, target):
         raise ValueError('The runtime artifact does not match the frozen validation rule')
     if rule['smoothing'] != 'causal' or rule['fps'] != 1:
         raise ValueError('Unsupported sampling or smoothing rule')
+    motion_input = rule.get('motion_input', False)
+    if type(motion_input) is not bool:
+        raise ValueError('motion_input must be boolean')
     transform = transforms.Compose([transforms.Resize((rule['height'], rule['width']), antialias=True),
                                     transforms.ToTensor(), transforms.Normalize(rule['mean'], rule['std'])])
     dtype = {'fp16': torch.float16, 'fp32': torch.float32}[rule['dtype']]
@@ -52,6 +55,7 @@ def benchmark(artifact, video, target):
     try:
         torch.set_num_threads(1)
         model = torch.jit.load(str(artifact), map_location='cpu').eval()
+        previous_gray = None
         with tempfile.TemporaryDirectory() as tmp, torch.inference_mode():
             folder = Path(tmp)
             subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', str(video), '-an',
@@ -59,7 +63,13 @@ def benchmark(artifact, video, target):
                             '-start_number', '0', str(folder / 'frame_%06d.jpg')], check=True)
             for path in sorted(folder.glob('frame_*.jpg')):
                 with Image.open(path) as image:
-                    frame = transform(image.convert('RGB')).unsqueeze(0).to(dtype)
+                    frame = transform(image.convert('RGB'))
+                if motion_input:
+                    gray = transforms.functional.rgb_to_grayscale(frame)
+                    delta = torch.zeros_like(gray) if previous_gray is None else (gray - previous_gray).abs() * 0.5
+                    frame = torch.cat((frame, delta))
+                    previous_gray = gray
+                frame = frame.unsqueeze(0).to(dtype)
                 prefix.append(prefix[-1] + torch.sigmoid(model(frame).float()).item())
                 mean = (prefix[-1] - prefix[0]) / (len(prefix) - 1)
                 flagged += int(mean >= rule['threshold'])

@@ -1,8 +1,12 @@
 # Hasil eksperimen ExamWatch-Lite
 
-`examwatch_cnn` adalah model utama di semua versi: CNN ringan dengan 545.405 parameter, dilatih dari bobot acak. MobileNetV3-Small memakai bobot awal ImageNet hanya sebagai pembanding sejak v2.
+`examwatch_cnn` adalah CNN ringan yang dilatih dari bobot acak. Varian RGB memiliki 545.405 parameter; varian gerak v6 memiliki 545.549. MobileNetV3-Small memakai bobot awal ImageNet hanya sebagai pembanding sejak v2.
 
 ## Konfigurasi dan perubahan per versi
+
+**V6 (menunggu hasil Kaggle).** `oep_v6_motion` memakai RGB dan satu kanal selisih intensitas dari detik sebelumnya; `oep_v6_control` memakai RGB saja. Keduanya mempertahankan split, seed, loss dan aturan seleksi v5. Target awal adalah akurasi validasi 75%, dengan 80% sebagai sasaran lanjutan. Keduanya mensyaratkan minimal 58/83 kejadian, recall gabungan ≥65%, recall rata-rata peserta ≥53,62%, maksimal 40% durasi dan 441 klip pada split referensi.
+
+Audit prediksi v5 menunjukkan `subject18` menyumbang 526 dari 713 detik alarm palsu, sedangkan `subject5` menyumbang 254 dari 459 detik positif yang terlewat. Pada ekstraksi lokal dengan detik dan label yang cocok, median perubahan intensitas seluruh frame `subject18` serupa pada detik positif yang tertangkap dan pada alarm palsu. V6 mempertahankan lokasi perubahan di kanal gerak agar CNN dapat menguji apakah pola gerak lokal membantu.
 
 **V5 kontrol mencapai akurasi validasi 72,73%, naik 2,75 poin persentase dari v4 (69,99%) dan masih di bawah v3 resmi (74,29%) serta target 75%.** Baseline selalu negatif mencapai 67,80%; balanced accuracy v5 kontrol adalah 71,18%. V5 kontrol memenuhi seluruh syarat pendamping: 58/83 kejadian, recall per detik 66,84% (minimum 65%), recall rata-rata peserta 56,01% (minimum 53,62%), 38,11% durasi ditandai (maksimum 40%), dan 145 klip (maksimum 441). Dibanding v4, run ini menangkap jumlah kejadian yang sama dan menemukan 19 detik beranotasi lebih banyak dengan 69 klip lebih sedikit. Recall per detik masih bervariasi antar peserta, dari 11,19% pada `subject5` hingga 85,51% pada `subject18`.
 

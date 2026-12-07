@@ -35,10 +35,10 @@ Aturan model:
 1. **Preprocessing.** FFmpeg mengambil satu frame per detik (`fps=1:start_time=0`, frame ke-n ≈ detik ke-n) dengan lebar 320 px.
    - Frame ditulis ke folder sementara, lalu baru dipindahkan setelah lolos pemeriksaan, sehingga proses yang terputus tidak meninggalkan output setengah jadi.
    - `manifest.csv` dibangun ulang dari `gt.txt`. Reuse memerlukan hash video, filter dan versi FFmpeg, serta hash JPEG yang sesuai; checkpoint juga memeriksa isi gambar. Cache lama tanpa identitas ini diekstrak ulang.
-   - Seluruh frame diubah ukurannya menjadi **192 × 144** (4:3, tanpa padding). Model utama memakai skala input sederhana ke [-1, 1]; statistik ImageNet hanya dipakai oleh model pembanding pretrained.
+   - Seluruh frame diubah ukurannya menjadi **192 × 144** (4:3, tanpa padding). Model utama memakai skala RGB [-1, 1]. V6 menguji kanal tambahan [0, 1] berisi selisih intensitas absolut terhadap frame satu detik sebelumnya. Kanal ini nol di awal video atau setelah jeda. Flip dan color jitter memakai parameter yang sama untuk kedua frame saat training.
 2. **Model utama, non-pretrained.** `examwatch_cnn` adalah CNN rancangan sendiri dengan desain blok yang terinspirasi MobileNetV3: stem konvolusi, 11 blok inverted residual (depthwise-separable, sebagian dengan squeeze-excite), lalu head 1 logit.
    - Dilatih 100% dari inisialisasi acak (Kaiming). Blok residual dimulai sebagai identitas.
-   - Ukuran: **545.405 parameter**, **33,0 juta MAC** (≈ 66 juta FLOP) per frame 192 × 144, bobot fp32 **2,08 MiB**.
+   - Ukuran: **545.405 parameter / 33,0 juta MAC** untuk RGB dan **545.549 parameter / 34,0 juta MAC** untuk RGB + gerak per input 192 × 144. Kedua angka MAC hanya menghitung CNN.
 3. **Pembanding pretrained.** MobileNetV3-Small torchvision dengan bobot ImageNet dan head diganti menjadi 1 logit.
    - Ukuran: 1.518.881 parameter, 32,1 juta MAC, 5,79 MiB.
    - Di-fine-tune maksimal 20 epoch (warmup 1, patience 5) dengan learning rate 0,001. Selain itu, split, augmentasi, dan cara memilih epoch serta ambang sama dengan model utama. `PERBANDINGAN.md` mencantumkan perbedaan ini.
@@ -46,7 +46,7 @@ Aturan model:
 4. **Training.**
    - Optimizer AdamW, loss weighted BCE dengan `pos_weight` dari train, dan label smoothing 0,05. Langkah dengan loss atau gradien non-finite dilewati, dan checkpoint dengan bobot non-finite ditolak.
    - Augmentasi hanya pada train. Learning rate memakai warmup linear lalu cosine decay per step.
-   - V5: batch 64, learning rate 0,001, maksimal 50 epoch, patience 10. Kontrol memakai BCE berbobot kelas. Run `event` memakai `pos_weight` yang sama dan menyamakan total bobot tiap kejadian positif di train.
+   - V6 mempertahankan konfigurasi kontrol v5: batch 64, learning rate 0,001, maksimal 50 epoch, patience 10, dan BCE berbobot kelas. Pertahankan `EVENT_WEIGHTING=False` pada kedua run agar perbandingan menguji fitur gerak.
    - Pilih akurasi per detik tertinggi di antara kandidat yang menandai maksimal 40% durasi dan 441 klip per 4.298 detik, mendeteksi minimal 58/83 kejadian, dengan recall gabungan ≥65% dan recall rata-rata peserta positif ≥53,62% (ambang persis dari acuan v3). Jika tidak ada yang layak, simpan hasil diagnostik dan jangan buka test. Pada akurasi sama, pilih recall peserta lebih tinggi, lalu lebih sedikit klip, detik, dan jendela lebih pendek.
    - `seed` (inisialisasi dan augmentasi) terpisah dari `split_seed`, sehingga seed training bisa diganti untuk mengukur variansi tanpa mengubah peserta di tiap split.
 5. **Evaluasi.**
@@ -59,7 +59,7 @@ Aturan model:
 
 ## 4. Performance Analysis
 
-**[Perbandingan eksperimen v1 sampai v5](results/README.md)** memuat konfigurasi dan metrik validasi per versi. Hasil test hanya tersedia untuk v1.
+**[Hasil eksperimen v1 sampai v5 dan target v6](results/README.md)** memuat konfigurasi dan metrik validasi per versi. Hasil test hanya tersedia untuk v1.
 
 **Kaggle v1** memakai input persegi 192 × 192 dan hanya CNN dari nol. Pada 6.345 detik test, F1 0,443 (tandai semua: 0,434); 74,0% video ditandai. Ini bukan hasil pipeline 192 × 144. Enam peserta test v2 pernah dipakai di v1 sehingga bukan holdout baru. Lihat [hasil eksperimen](results/README.md) untuk membedakan run.
 
@@ -71,7 +71,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 
 | Bagian notebook | Isi |
 |---|---|
-| 0. Definisi dan pengaturan | Konstanta, `RUN_NAME`, `RUN_PRETRAINED_COMPARISON`, path otomatis Kaggle/lokal |
+| 0. Definisi dan pengaturan | `MOTION_INPUT`, `TRAIN_SEED`, `RUN_PRETRAINED_COMPARISON`, path otomatis Kaggle/lokal |
 | 1. Data mentah | Durasi video, jumlah interval, dan detik beranotasi per peserta dan per kode |
 | 2. Ekstraksi | Frame 1 FPS dan `manifest.csv` per peserta (dipakai ulang jika sudah valid) |
 | 3. Manifest dan split | Validasi manifest, split per peserta, baseline trivial, preview opsional |
@@ -83,7 +83,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 
 1. Impor `examwatch_lite.ipynb` (*File → Import Notebook*), pilih *Add Input* → `raajanwankhade/oep-dataset`, set *Accelerator* ke **GPU**, dan nyalakan *Internet*. Internet hanya dibutuhkan untuk mengunduh bobot ImageNet pembanding; tanpa Internet, pembanding dilewati dengan pesan.
 2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output.
-3. Jalankan v5 dengan `EVENT_WEIGHTING=False` (default) untuk `examwatch_validation_oep_v5_control.zip`, lalu `True` untuk `examwatch_validation_oep_v5_event.zip`. Bandingkan `validation_metrics.json` setelah kedua run selesai. Pada split referensi, `v5_accuracy_target.passed` mensyaratkan akurasi ≥75% dan seluruh batas deteksi; `v4_practical_target` tetap menilai target lama 72 kejadian. Ulangi konfigurasi terpilih dengan seed lain dan nama output baru sebelum membekukan aturan dan membuka test final.
+3. Jalankan `MOTION_INPUT=True` (default) untuk `examwatch_validation_oep_v6_motion.zip` dan `False` untuk `examwatch_validation_oep_v6_control.zip`. Pertahankan `EVENT_WEIGHTING=False`, `TRAIN_SEED=42`, dan `FINAL_TEST=False`. Bandingkan `validation_metrics.json` setelah kedua run selesai, termasuk FP/FN pada confusion matrix dan recall tiap peserta. Pada split referensi, `v6_accuracy_target.passed` menilai target 75% dan `stretch_passed` menilai target 80%; keduanya mensyaratkan aturan deteksi dan tinjauan yang sama. Ulangi pasangan dengan `TRAIN_SEED` berbeda sebelum membekukan model dan membuka test final.
 
 ### Lokal
 
@@ -94,14 +94,14 @@ python -m pip install -r requirements.txt   # plus FFmpeg dan FFprobe di PATH
 Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/` dan hasil ke `local_outputs/<RUN_NAME>/`; ketiga folder ini diabaikan Git. Untuk benchmark video-ke-flag, salin artefak `.ts` dan `.json` pasangannya, lalu jalankan pada mesin yang ingin diukur:
 
 ```bash
-python review_video.py local_outputs/oep_v5_control/examwatch_cnn/examwatch_fp16.ts dataset/subject1/Yousef1.avi --target host
+python review_video.py local_outputs/oep_v6_motion/examwatch_cnn/examwatch_fp32.ts dataset/subject1/Yousef1.avi --target host
 ```
 
-Perintah mengukur pemrosesan offline termasuk ekstraksi JPEG sementara, decode, preprocessing, inferensi dan smoothing. RSS puncak adalah sampel proses Python beserta FFmpeg; persentase CPU hanya untuk proses Python. Jalankan lagi dengan `examwatch_fp32.ts` untuk perbandingan. Belum ada pengukuran pada papan embedded fisik.
+Perintah mengukur pemrosesan offline termasuk ekstraksi JPEG sementara, decode, preprocessing, inferensi dan smoothing. `review_video.py` memakai setelan fitur gerak dari JSON pasangan. RSS puncak adalah sampel proses Python beserta FFmpeg; persentase CPU hanya untuk proses Python. Jalankan lagi dengan `examwatch_fp16.ts` untuk perbandingan. Belum ada pengukuran pada papan embedded fisik.
 
 ### Eksperimen dan resume
 
-- Menjalankan ulang dengan `RUN_NAME` yang sama akan melanjutkan dari `last.pt`. `status.json` mencatat epoch aktual dan sebab berhenti. Checkpoint v1 tetap digunakan dengan notebook v1; gunakan nama run baru untuk v2.
+- Menjalankan ulang dengan `RUN_NAME` yang sama akan melanjutkan dari `last.pt`. `status.json` mencatat epoch aktual dan sebab berhenti. Gunakan notebook versi asal untuk checkpoint lama.
 - Mengubah hyperparameter pada `RUN_NAME` yang sama akan ditolak dengan pesan yang jelas. Untuk eksperimen baru, pakai `RUN_NAME` baru.
 - `workers` dan path boleh berbeda saat resume. `last.pt` dari Kaggle bisa dilanjutkan di tempat lain dengan mengisi `resume_from`, asalkan manifest-nya identik. Frame yang diekstrak ulang dengan FFmpeg lain bisa berbeda satu detik, dan dalam kasus itu notebook menolak dengan pesan jelas. Evaluasi sebaiknya dijalankan di tempat training. `best.pt` tidak bisa dipakai untuk resume; gunakan `last.pt`.
 
