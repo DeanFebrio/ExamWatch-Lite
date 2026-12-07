@@ -1,0 +1,50 @@
+{
+  "protocol": 5,
+  "device": "CPU host",
+  "embedded_tested": false,
+  "sample_frames": 200,
+  "validation_rule": {
+    "window_sec": 3,
+    "threshold": 0.6763195594151814,
+    "recall": 0.6683526011560693,
+    "feasible": true,
+    "accuracy": 0.7273150302466264,
+    "balanced_accuracy": 0.7118358750461198,
+    "f1": 0.6121773659827928,
+    "events_detected": 58,
+    "events": 83,
+    "flagged_clips": 145,
+    "subject_mean_recall": 0.560122377831,
+    "true_positive_frames": 925,
+    "flagged_frames": 1638,
+    "flagged_share": 0.3811074918566775,
+    "per_subject_recall": {
+      "subject4": 0.8366013071895425,
+      "subject5": 0.11188811188811189,
+      "subject11": 0.4368932038834951,
+      "subject18": 0.8551068883610451
+    }
+  },
+  "variants": {
+    "fp32": {
+      "artifact_bytes": 2609200,
+      "weights_and_buffers_bytes": 2228356,
+      "runtime": "TorchScript CPU, batch 1, one thread",
+      "model_median_ms": 5.052317500030767,
+      "sample_frames": 200,
+      "max_abs_score_diff": 2.384185791015625e-07,
+      "flag_agreement": 1.0,
+      "boundary_frames": 0
+    },
+    "fp16": {
+      "artifact_bytes": 1498752,
+      "weights_and_buffers_bytes": 1114314,
+      "runtime": "TorchScript CPU, batch 1, one thread",
+      "model_median_ms": 69.49720699998352,
+      "sample_frames": 200,
+      "max_abs_score_diff": 0.0026981234550476074,
+      "flag_agreement": 1.0,
+      "boundary_frames": 1
+    }
+  }
+}
