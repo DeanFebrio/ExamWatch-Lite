@@ -1,0 +1,16 @@
+split,window_sec,events,events_at_least_window,event_share_at_least_window,positive_share_in_such_events
+train,1,266,266,1.0,1.0
+train,3,266,204,0.7669,0.9763
+train,5,266,158,0.594,0.9313
+train,9,266,111,0.4173,0.8479
+train,15,266,71,0.2669,0.7206
+validation,1,83,83,1.0,1.0
+validation,3,83,67,0.8072,0.9834
+validation,5,83,56,0.6747,0.9545
+validation,9,83,40,0.4819,0.8808
+validation,15,83,28,0.3373,0.784
+test,1,123,123,1.0,1.0
+test,3,123,94,0.7642,0.975
+test,5,123,76,0.6179,0.9409
+test,9,123,51,0.4146,0.8567
+test,15,123,40,0.3252,0.7885
