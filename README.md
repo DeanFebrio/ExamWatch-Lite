@@ -75,6 +75,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 | 1. Data mentah | Durasi video, jumlah interval, dan detik beranotasi per peserta dan per kode |
 | 2. Ekstraksi | Frame 1 FPS dan `manifest.csv` per peserta (dipakai ulang jika sudah valid) |
 | 3. Manifest dan split | Validasi manifest, split per peserta, baseline trivial, preview opsional |
+| 3b. EDA | Profil label per peserta, panjang kejadian vs jendela smoothing, campuran kode per split, garis waktu label, statistik kecerahan/gerak (train dan validation saja); tabel dan grafik agregat di `<OUTPUT_ROOT>/eda/` |
 | 4. Model | Model utama, pembanding pretrained, tabel parameter/MAC/latensi |
 | 5. Training | Model utama, lalu pembanding; lanjut otomatis dari `last.pt` |
 | 6. Evaluasi | Validation dan ekspor model utama; test serta ZIP agregat hanya saat `FINAL_TEST=True` dan training selesai |
@@ -82,7 +83,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 ### Kaggle
 
 1. Impor `examwatch_lite.ipynb` (*File → Import Notebook*), pilih *Add Input* → `raajanwankhade/oep-dataset`, set *Accelerator* ke **GPU**, dan nyalakan *Internet*. Internet hanya dibutuhkan untuk mengunduh bobot ImageNet pembanding; tanpa Internet, pembanding dilewati dengan pesan.
-2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output.
+2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output. Bagian 3b (EDA) ikut berjalan secara default dan menulis tabel serta grafik agregat ke Output `examwatch_lite/<RUN_NAME>/eda/`. Berkas ini tidak memuat gambar peserta dan tidak masuk ZIP hasil. Set `EDA_PIXEL_SAMPLES = 0` untuk melewati statistik piksel.
 3. Jalankan `MOTION_INPUT=True` (default) untuk `examwatch_validation_oep_v6_motion.zip` dan `False` untuk `examwatch_validation_oep_v6_control.zip`. Pertahankan `EVENT_WEIGHTING=False`, `TRAIN_SEED=42`, dan `FINAL_TEST=False`. Bandingkan `validation_metrics.json` setelah kedua run selesai, termasuk FP/FN pada confusion matrix dan recall tiap peserta. Pada split referensi, `v6_accuracy_target.passed` menilai target 75% dan `stretch_passed` menilai target 80%; keduanya mensyaratkan aturan deteksi dan tinjauan yang sama. Ulangi pasangan dengan `TRAIN_SEED` berbeda sebelum membekukan model dan membuka test final.
 
 ### Lokal
@@ -118,5 +119,6 @@ Tes memuat sel `definitions` langsung dari notebook dan berjalan di CPU dengan d
 - metrik, smoothing, dan event;
 - ukuran model;
 - bukti bahwa model utama tidak pernah memakai bobot pralatih;
+- tabel dan grafik EDA pada manifest sintetis, termasuk bukti bahwa frame test tidak dibaca;
 - training, evaluasi, resume yang identik, dan perbandingan;
 - ekstraksi FFmpeg sungguhan. Tes ini dilewati jika FFmpeg tidak terpasang.

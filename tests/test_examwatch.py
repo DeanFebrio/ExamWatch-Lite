@@ -1,6 +1,7 @@
 """Checks for examwatch_lite.ipynb on CPU with synthetic data: python -m unittest discover -s tests"""
 
 import contextlib
+import csv
 import io
 import json
 import math
@@ -78,7 +79,55 @@ def rows_for(subject_labels):
     return rows, labels
 
 
+def eda_rows():
+    """Two subjects with explicit codes: subject1 (actor) has two events and multi-code seconds."""
+    codes = {"subject1": ["", "2", "1;2", "", "", "2", "2", "1;2", ""], "subject10": ["3"] * 4}
+    rows = [{"subject_id": subject, "frame_path": "", "timestamp_sec": second, "label": int(bool(code)),
+             "codes": code} for subject, values in codes.items() for second, code in enumerate(values)]
+    return rows, {"train": ["subject1"], "validation": ["subject10"]}
+
+
 class NotebookTest(unittest.TestCase):
+    def test_eda_runs_with_cells_defined_before_it(self):
+        cells = json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]
+        ids = [cell["id"] for cell in cells]
+        self.assertLess(ids.index("run-data"), ids.index("eda"))
+        self.assertLess(ids.index("eda"), ids.index("run-eda"))
+        self.assertLess(ids.index("run-eda"), ids.index("model-title"))
+        tags = {cell["id"]: cell["metadata"].get("tags", []) for cell in cells}
+        self.assertIn("definitions", tags["eda"])
+        self.assertNotIn("definitions", tags["run-eda"])
+        scope = {}
+        for cell in code_cells():
+            if cell["id"] == "run-eda":
+                break
+            if "definitions" in tags[cell["id"]]:
+                exec("".join(cell["source"]), scope)
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            data = tmp / "data"
+            make_frames(data)
+            rows, _ = scope["load_rows"](data)
+            split = scope["split_subjects"]({row["subject_id"] for row in rows}, 42)
+            out = tmp / "eda"
+            quiet(scope["run_eda"], rows, split, data, out, pixel_samples=2)
+            self.assertEqual({path.name for path in out.iterdir()}, set(scope["EDA_FILES"]))
+            self.assertEqual(list(out.rglob("*.jpg")), [])
+            with (out / "eda_pixels.csv").open(encoding="utf-8", newline="") as source:
+                pixel_subjects = {row["subject_id"] for row in csv.DictReader(source)}
+            self.assertTrue(pixel_subjects)
+            self.assertFalse(pixel_subjects & set(split["test"]))
+            with (out / "eda_subjects.csv").open(encoding="utf-8", newline="") as source:
+                self.assertEqual(len(list(csv.DictReader(source))), 24)
+            skipped, _ = quiet(scope["run_eda"], rows, split, data, tmp / "eda0", pixel_samples=0)
+            self.assertIsNone(skipped["pixels"])
+            self.assertEqual(list((tmp / "eda0").glob("eda_pixels.*")), [])
+
+    def test_committed_notebook_has_no_outputs(self):
+        for cell in code_cells():
+            self.assertEqual(cell["outputs"], [], cell["id"])
+            self.assertIsNone(cell["execution_count"], cell["id"])
+
     def test_postprocessing_available_before_first_training_call(self):
         scope = {}
         for cell in code_cells():
@@ -432,6 +481,84 @@ class GuardTest(unittest.TestCase):
     def test_preview_of_unknown_subject_is_a_clear_error(self):
         with self.assertRaisesRegex(ValueError, "No frames"):
             pipeline.preview_sheet([], ".", "subjekt1")
+
+
+class EdaTest(unittest.TestCase):
+    def test_label_runs_and_subject_table(self):
+        rows, split = eda_rows()
+        table = {row["subject_id"]: row for row in pipeline.eda_subject_table(rows, split)}
+        self.assertEqual(list(table), ["subject1", "subject10"])
+        first = table["subject1"]
+        self.assertEqual((first["split"], first["group"], first["frames"], first["positives"]), ("train", "actor", 9, 5))
+        self.assertEqual((first["events"], first["median_event_sec"], first["max_event_sec"]), (2, 2.5, 3))
+        self.assertEqual(first["median_gap_sec"], 2.0)  # gaps before the first and after the last event excluded
+        self.assertEqual(first["multi_code_seconds"], 2)
+        self.assertAlmostEqual(first["positive_share"], round(5 / 9, 4))
+        last = table["subject10"]
+        self.assertEqual((last["split"], last["group"], last["events"], last["max_event_sec"]),
+                         ("validation", "real_exam", 1, 4))
+        self.assertIsNone(last["median_gap_sec"])
+        labels = [row["label"] for row in rows]
+        self.assertEqual(sum(row["events"] for row in table.values()),
+                         pipeline.event_metrics(rows, labels, [0] * len(rows))["events"])
+        runs = pipeline.eda_label_runs(rows)
+        self.assertEqual([(r["label"], r["start_sec"], r["length_sec"]) for r in runs if r["subject_id"] == "subject1"],
+                         [(0, 0, 1), (1, 1, 2), (0, 3, 2), (1, 5, 3), (0, 8, 1)])
+        self.assertEqual([r["codes"] for r in runs if r["subject_id"] == "subject1" and r["label"]], ["1;2", "1;2"])
+
+    def test_event_windows_and_code_table(self):
+        rows, split = eda_rows()
+        windows = {(row["split"], row["window_sec"]): row for row in pipeline.eda_event_windows(rows, split)}
+        self.assertEqual({w: windows["train", w]["events_at_least_window"] for w in (1, 3, 5)}, {1: 2, 3: 1, 5: 0})
+        self.assertAlmostEqual(windows["train", 3]["positive_share_in_such_events"], 0.6)
+        self.assertAlmostEqual(windows["train", 3]["event_share_at_least_window"], 0.5)
+        self.assertEqual({w: windows["validation", w]["events_at_least_window"] for w in (1, 3, 5)}, {1: 1, 3: 1, 5: 0})
+        codes = {(row["split"], row["code"]): row for row in pipeline.eda_code_table(rows, split)}
+        self.assertEqual(list(codes), [("train", "1"), ("train", "2"), ("train", "multi"),
+                                       ("validation", "3"), ("validation", "multi")])
+        self.assertEqual((codes["train", "1"]["seconds"], codes["train", "1"]["events"]), (2, 2))
+        self.assertEqual((codes["train", "2"]["seconds"], codes["train", "2"]["events"]), (5, 2))
+        self.assertAlmostEqual(codes["train", "1"]["share_of_positive_seconds"], 0.4)
+        self.assertEqual(codes["train", "multi"]["seconds"], 2)
+        self.assertEqual(codes["validation", "multi"]["seconds"], 0)
+        self.assertEqual((codes["validation", "3"]["seconds"], codes["validation", "3"]["subjects"]), (4, 1))
+
+    def test_pixel_samples_read_only_requested_subjects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "data"
+            make_frames(data)
+            rows, _ = pipeline.load_rows(data)
+            original = pipeline.Image.open
+            opened = []
+
+            def spy(path, *args, **kwargs):
+                opened.append(Path(path))
+                return original(path, *args, **kwargs)
+
+            with mock.patch.object(pipeline.Image, "open", side_effect=spy):
+                samples = pipeline.eda_pixel_samples(rows, data, ["subject1"], per_subject=2)
+            self.assertTrue(opened)
+            self.assertTrue(all(path.parent.parent.name == "subject1" for path in opened))
+            self.assertTrue(all(sample["subject_id"] == "subject1" for sample in samples))
+            self.assertEqual(sorted(sample["label"] for sample in samples), [0, 0, 1, 1])
+            self.assertEqual([s["timestamp_sec"] for s in samples if s["motion"] is None], [0])
+            for sample in samples:
+                self.assertTrue(0 <= sample["brightness"] <= 1)
+                self.assertTrue(sample["motion"] is None or 0 <= sample["motion"] <= 1)
+
+            def gray(second):
+                with original(data / "subject1" / "frames" / pipeline.frame_name(second)) as image:
+                    return np.asarray(image.convert("L"), dtype=np.float32) / 255
+
+            sample = next(s for s in samples if s["timestamp_sec"] == 4)
+            self.assertAlmostEqual(sample["motion"], float(np.abs(gray(4) - gray(3)).mean()), places=6)
+            summary = pipeline.eda_pixel_summary(samples, {"train": ["subject1"]})
+            self.assertEqual([row["subject_id"] for row in summary], ["subject1", "gabungan"])
+            scored = [s["label"] for s in samples if s["motion"] is not None]
+            for row in summary:
+                self.assertAlmostEqual(row["constant_ap"], np.mean(scored))
+                self.assertIsNotNone(row["motion_ap"])
+            self.assertEqual(pipeline.eda_pixel_samples(rows, data, ["subject1"], per_subject=0), [])
 
 
 class TrainingTest(unittest.TestCase):
