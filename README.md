@@ -11,6 +11,8 @@ Aturan model:
 
 ## 2. About the Dataset
 
+Lihat [notebook eksplorasi data](examwatch_data_exploration.ipynb) untuk membandingkan frame webcam di dalam dan di luar anotasi serta melihat urutan kejadian sebelum masuk ke pemodelan.
+
 **Sumber:** [MSU Online Exam Proctoring Dataset, Kaggle](https://www.kaggle.com/datasets/raajanwankhade/oep-dataset). Pembuatnya Yousef Atoum, Liping Chen, Alex X. Liu, Stephen D. H. Hsu, dan Xiaoming Liu (*Automated Online Exam Proctoring*, IEEE Transactions on Multimedia).
 
 - Menurut `READ_ME.txt` dataset, ada 24 mahasiswa MSU:
