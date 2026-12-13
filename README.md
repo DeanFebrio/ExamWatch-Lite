@@ -11,7 +11,7 @@ Aturan model:
 
 ## 2. About the Dataset
 
-Lihat [notebook eksplorasi data](examwatch_data_exploration.ipynb) untuk membandingkan frame webcam di dalam dan di luar anotasi serta melihat urutan kejadian sebelum masuk ke pemodelan.
+Bagian eksplorasi di [`examwatch_lite.ipynb`](examwatch_lite.ipynb) menampilkan durasi video, pembagian peserta, dan garis waktu label. Aktifkan `SHOW_WEBCAM_EXAMPLES` untuk melihat tiga pasangan cuplikan dan frame di dalam serta di luar anotasi.
 
 **Sumber:** [MSU Online Exam Proctoring Dataset, Kaggle](https://www.kaggle.com/datasets/raajanwankhade/oep-dataset). Pembuatnya Yousef Atoum, Liping Chen, Alex X. Liu, Stephen D. H. Hsu, dan Xiaoming Liu (*Automated Online Exam Proctoring*, IEEE Transactions on Multimedia).
 
@@ -19,7 +19,7 @@ Lihat [notebook eksplorasi data](examwatch_data_exploration.ipynb) untuk memband
   - **15 aktor** (`subject1`–`subject9`, `subject17`, `subject20`–`subject24`) memerankan kecurangan tanpa instruksi khusus.
   - **9 peserta ujian nyata** (`subject10`–`subject16`, `subject18`, `subject19`) perilakunya dipancing oleh pengawas, misalnya dengan diajak bicara, didatangi, atau diberi buku.
 - Setiap folder berisi `gt.txt`, audio `.wav`, video webcam `<username>1.avi`, dan video wearcam `<username>2.avi`. Proyek ini hanya memakai webcam dan `gt.txt`.
-- Setiap baris `gt.txt` berisi `MMSS MMSS kode`, yaitu waktu mulai, waktu selesai, dan jenis perilaku. `READ_ME.txt` tidak menjelaskan arti tiap kode, jadi kode dilaporkan sebagai angka.
+- Setiap baris `gt.txt` berisi `MMSS MMSS kode`, yaitu waktu mulai, waktu selesai, dan jenis perilaku. Notebook merujuk paper asli OEP untuk arti kode 1–5; arti kode 6 pada data lokal belum terverifikasi.
   - Pada data lokal yang diperiksa, jumlah interval per kode adalah: kode 1: 192, kode 2: 285, kode 3: 52, kode 5: 15, kode 6: 21.
   - Label `1` berarti detik itu berada di dalam interval `[mulai, selesai)` mana pun; label `0` berarti di luar anotasi.
   - Kode perilaku tetap disimpan di manifest untuk analisis per kode.
@@ -43,7 +43,7 @@ Lihat [notebook eksplorasi data](examwatch_data_exploration.ipynb) untuk memband
    - Ukuran: **545.405 parameter / 33,0 juta MAC** untuk RGB dan **545.549 parameter / 34,0 juta MAC** untuk RGB + gerak per input 192 × 144. Kedua angka MAC hanya menghitung CNN.
 3. **Pembanding pretrained.** MobileNetV3-Small torchvision dengan bobot ImageNet dan head diganti menjadi 1 logit.
    - Ukuran: 1.518.881 parameter, 32,1 juta MAC, 5,79 MiB.
-   - Di-fine-tune maksimal 20 epoch (warmup 1, patience 5) dengan learning rate 0,001. Selain itu, split, augmentasi, dan cara memilih epoch serta ambang sama dengan model utama. `PERBANDINGAN.md` mencantumkan perbedaan ini.
+   - Di-fine-tune maksimal 20 epoch (warmup 1, patience 5) dengan learning rate 0,001. Selain itu, split, augmentasi, dan cara memilih epoch serta ambang sama dengan model utama.
    - Model utama memiliki 2,78 kali lebih sedikit parameter dan sekitar 2,8% lebih banyak MAC. Ukuran unduhan dan kebutuhan RAM diukur terpisah. Perbandingan kedua sistem tidak mengisolasi efek pretraining karena arsitektur, normalisasi dan jadwal training juga berbeda.
 4. **Training.**
    - Optimizer AdamW, loss weighted BCE dengan `pos_weight` dari train, dan label smoothing 0,05. Langkah dengan loss atau gradien non-finite dilewati, dan checkpoint dengan bobot non-finite ditolak.
@@ -73,20 +73,21 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 
 | Bagian notebook | Isi |
 |---|---|
-| 0. Definisi dan pengaturan | `MOTION_INPUT`, `TRAIN_SEED`, `RUN_PRETRAINED_COMPARISON`, path otomatis Kaggle/lokal |
-| 1. Data mentah | Durasi video, jumlah interval, dan detik beranotasi per peserta dan per kode |
-| 2. Ekstraksi | Frame 1 FPS dan `manifest.csv` per peserta (dipakai ulang jika sudah valid) |
-| 3. Manifest dan split | Validasi manifest, split per peserta, baseline trivial, preview opsional |
-| 3b. EDA | Profil label per peserta, panjang kejadian vs jendela smoothing, campuran kode per split, garis waktu label, statistik kecerahan/gerak (train dan validation saja); tabel dan grafik agregat di `<OUTPUT_ROOT>/eda/` |
-| 4. Model | Model utama, pembanding pretrained, tabel parameter/MAC/latensi |
-| 5. Training | Model utama, lalu pembanding; lanjut otomatis dari `last.pt` |
-| 6. Evaluasi | Validation dan ekspor model utama; test serta ZIP agregat hanya saat `FINAL_TEST=True` dan training selesai |
+| 0. Persiapan | Lokasi data, folder eksperimen, dan `TRAIN_MODELS` (bawaan: `False`) |
+| 1–3. Data dan EDA | Audit video, ekstraksi 1 FPS, histogram, distribusi label per bagian dan per peserta, garis waktu, serta grafik kecerahan dan perubahan intensitas dari data pelatihan dan validasi |
+| 4. Contoh webcam | Tiga pasangan cuplikan MP4 dan frame dari peserta pelatihan, dengan label dan kode anotasi |
+| 5. Aturan bersama | Fungsi pelatihan, evaluasi, dan penandaan |
+| 6–7. Model | CNN lalu MobileNet; kurva loss, ringkasan model, tabel metrik, aturan penandaan dan matriks konfusi di sel masing-masing |
+| 8. Perbandingan | Metrik kedua model, F1 per peserta, dan garis waktu prediksi pada cuplikan validasi yang sama |
+| 9. Uji akhir | Opsional untuk eksperimen baru, setelah kedua model yang diminta memenuhi syarat validasi |
 
 ### Kaggle
 
-1. Impor `examwatch_lite.ipynb` (*File → Import Notebook*), pilih *Add Input* → `raajanwankhade/oep-dataset`, set *Accelerator* ke **GPU**, dan nyalakan *Internet*. Internet hanya dibutuhkan untuk mengunduh bobot ImageNet pembanding; tanpa Internet, pembanding dilewati dengan pesan.
-2. Pilih **Save Version → Save & Run All**. Lokasi dataset ditemukan otomatis di bawah `/kaggle/input`. Frame disimpan di `/tmp` sehingga gambar peserta tidak ikut menjadi Output. Bagian 3b (EDA) ikut berjalan secara default dan menulis tabel serta grafik agregat ke Output `examwatch_lite/<RUN_NAME>/eda/`. Berkas ini tidak memuat gambar peserta dan tidak masuk ZIP hasil. Set `EDA_PIXEL_SAMPLES = 0` untuk melewati statistik piksel.
-3. Jalankan `MOTION_INPUT=True` (default) untuk `examwatch_validation_oep_v6_motion.zip` dan `False` untuk `examwatch_validation_oep_v6_control.zip`. Pertahankan `EVENT_WEIGHTING=False`, `TRAIN_SEED=42`, dan `FINAL_TEST=False`. Bandingkan `validation_metrics.json` setelah kedua run selesai, termasuk FP/FN pada confusion matrix dan recall tiap peserta. Pada split referensi, `v6_accuracy_target.passed` menilai target 75% dan `stretch_passed` menilai target 80%; keduanya mensyaratkan aturan deteksi dan tinjauan yang sama. Ulangi pasangan dengan `TRAIN_SEED` berbeda sebelum membekukan model dan membuka test final.
+1. Impor `examwatch_lite.ipynb` dan tambahkan `raajanwankhade/oep-dataset` di **Add Input**. Pilih **Save Version → Save & Run All**. Grafik disimpan di `/kaggle/working/examwatch_lite/<RUN_NAME>/visualisasi/`. Frame sementara disimpan di `/tmp`; MP4 dan PNG contoh webcam hanya diekspor jika `SHOW_WEBCAM_EXAMPLES=True`.
+2. **Presentasi tanpa model:** pertahankan `TRAIN_MODELS=False` dan lampirkan arsip `results/version_3/` sebagai Input Kaggle dengan struktur `version_3/<model>/`. Tambahkan `validation_predictions.csv` ke folder kedua model bila garis waktu prediksi diperlukan. Salinan yang sudah dieksekusi dapat menampilkan hasil arsip tanpa Input tambahan.
+3. **Pelatihan baru:** ubah `TRAIN_MODELS=True`, pilih GPU, dan aktifkan internet untuk mengunduh bobot ImageNet. Setiap **Run All** memulai CNN RGB lalu MobileNet RGB di folder eksperimen baru. Biarkan `FINAL_TEST=False` selama pemilihan model.
+
+Hasil per model mencakup `best.pt`, `last.pt`, `config.json`, `history.csv`, `status.json`, `metrik_validasi.csv`, dan `validation_predictions.csv`. Evaluasi uji menambah `metrik_uji.csv`, `test_predictions.csv`, dan `final_protocol.json`. Tabel terbaca di notebook, dan semua gambar yang ditampilkan tersimpan satu kali di folder `visualisasi/`.
 
 ### Lokal
 
@@ -94,7 +95,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 python -m pip install -r requirements.txt   # plus FFmpeg dan FFprobe di PATH
 ```
 
-Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/` dan hasil ke `local_outputs/<RUN_NAME>/`; ketiga folder ini diabaikan Git. Untuk benchmark video-ke-flag, salin artefak `.ts` dan `.json` pasangannya, lalu jalankan pada mesin yang ingin diukur:
+Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/`; hasil dan visualisasi ke `local_outputs/<RUN_NAME>/`. Tabel metrik tampil langsung di notebook. Untuk benchmark video-ke-flag, salin artefak `.ts` dan `.json` pasangannya, lalu jalankan pada mesin yang ingin diukur:
 
 ```bash
 python review_video.py local_outputs/oep_v6_motion/examwatch_cnn/examwatch_fp32.ts dataset/subject1/Yousef1.avi --target host
@@ -104,9 +105,9 @@ Perintah mengukur pemrosesan offline termasuk ekstraksi JPEG sementara, decode, 
 
 ### Eksperimen dan resume
 
-- Menjalankan ulang dengan `RUN_NAME` yang sama akan melanjutkan dari `last.pt`. `status.json` mencatat epoch aktual dan sebab berhenti. Gunakan notebook versi asal untuk checkpoint lama.
+- Menjalankan ulang sel pelatihan dalam sesi yang sama memakai `last.pt` di folder eksperimen aktif. Menjalankan ulang seluruh notebook membuat folder baru. `status.json` mencatat epoch aktual dan alasan berhenti.
 - Mengubah hyperparameter pada `RUN_NAME` yang sama akan ditolak dengan pesan yang jelas. Untuk eksperimen baru, pakai `RUN_NAME` baru.
-- `workers` dan path boleh berbeda saat resume. `last.pt` dari Kaggle bisa dilanjutkan di tempat lain dengan mengisi `resume_from`, asalkan manifest-nya identik. Frame yang diekstrak ulang dengan FFmpeg lain bisa berbeda satu detik, dan dalam kasus itu notebook menolak dengan pesan jelas. Evaluasi sebaiknya dijalankan di tempat training. `best.pt` tidak bisa dipakai untuk resume; gunakan `last.pt`.
+- `workers` dan path boleh berbeda saat melanjutkan pelatihan, selama manifest dan pembagian peserta cocok. Gunakan `last.pt` untuk melanjutkan pelatihan dan `best.pt` untuk evaluasi. Untuk checkpoint eksperimen terdahulu, gunakan notebook versi asal.
 
 ### Tes
 
