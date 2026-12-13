@@ -17,19 +17,56 @@ from PIL import Image
 from torchvision import transforms
 
 
-def benchmark(artifact, video, target):
+def read_runtime_rule(artifact):
     rule = json.loads(artifact.with_suffix('.json').read_text(encoding='utf-8'))
     if hashlib.sha256(artifact.read_bytes()).hexdigest() != rule['artifact_sha256']:
         raise ValueError('The runtime artifact does not match the frozen validation rule')
     if rule['smoothing'] != 'causal' or rule['fps'] != 1:
         raise ValueError('Unsupported sampling or smoothing rule')
-    motion_input = rule.get('motion_input', False)
-    if type(motion_input) is not bool:
+    if type(rule.get('motion_input', False)) is not bool:
         raise ValueError('motion_input must be boolean')
+    return rule
+
+
+def extract_frames(video, folder, frame_width, *, uploaded=False):
+    # A renamed playlist must not make FFmpeg fetch files or URLs while probing an upload.
+    input_options = ['-protocol_whitelist', 'file', '-format_whitelist', 'avi,mov,matroska,webm'] if uploaded else []
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', *input_options, '-i', str(video), '-an',
+                    '-vf', f'fps=1:start_time=0,scale={frame_width}:-2', '-q:v', '3',
+                    '-start_number', '0', str(folder / 'frame_%06d.jpg')], check=True, capture_output=True)
+    paths = sorted(folder.glob('frame_*.jpg'))
+    if not paths:
+        raise ValueError('Video produced no frames at 1 FPS')
+    return paths
+
+
+def frame_scores(model, paths, rule):
     transform = transforms.Compose([transforms.Resize((rule['height'], rule['width']), antialias=True),
                                     transforms.ToTensor(), transforms.Normalize(rule['mean'], rule['std'])])
     dtype = {'fp16': torch.float16, 'fp32': torch.float32}[rule['dtype']]
-    prefix = deque([0.0], maxlen=rule['window_sec'] + 1)
+    previous_gray = None
+    with torch.inference_mode():
+        for path in paths:
+            with Image.open(path) as image:
+                frame = transform(image.convert('RGB'))
+            if rule.get('motion_input', False):
+                gray = transforms.functional.rgb_to_grayscale(frame)
+                delta = torch.zeros_like(gray) if previous_gray is None else (gray - previous_gray).abs() * 0.5
+                frame = torch.cat((frame, delta))
+                previous_gray = gray
+            yield torch.sigmoid(model(frame.unsqueeze(0).to(dtype)).float()).item()
+
+
+def flag_scores(scores, window, threshold):
+    prefix = deque([0.0], maxlen=window + 1)
+    for score in scores:
+        prefix.append(prefix[-1] + score)
+        mean = (prefix[-1] - prefix[0]) / (len(prefix) - 1)
+        yield mean >= threshold
+
+
+def benchmark(artifact, video, target):
+    rule = read_runtime_rule(artifact)
     process = psutil.Process()
     peak = process.memory_info().rss
     done = threading.Event()
@@ -55,27 +92,11 @@ def benchmark(artifact, video, target):
     try:
         torch.set_num_threads(1)
         model = torch.jit.load(str(artifact), map_location='cpu').eval()
-        previous_gray = None
-        with tempfile.TemporaryDirectory() as tmp, torch.inference_mode():
-            folder = Path(tmp)
-            subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', str(video), '-an',
-                            '-vf', f"fps=1:start_time=0,scale={rule['frame_width']}:-2", '-q:v', '3',
-                            '-start_number', '0', str(folder / 'frame_%06d.jpg')], check=True)
-            for path in sorted(folder.glob('frame_*.jpg')):
-                with Image.open(path) as image:
-                    frame = transform(image.convert('RGB'))
-                if motion_input:
-                    gray = transforms.functional.rgb_to_grayscale(frame)
-                    delta = torch.zeros_like(gray) if previous_gray is None else (gray - previous_gray).abs() * 0.5
-                    frame = torch.cat((frame, delta))
-                    previous_gray = gray
-                frame = frame.unsqueeze(0).to(dtype)
-                prefix.append(prefix[-1] + torch.sigmoid(model(frame).float()).item())
-                mean = (prefix[-1] - prefix[0]) / (len(prefix) - 1)
-                flagged += int(mean >= rule['threshold'])
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = extract_frames(video, Path(tmp), rule['frame_width'])
+            for flag in flag_scores(frame_scores(model, paths, rule), rule['window_sec'], rule['threshold']):
+                flagged += int(flag)
                 frames += 1
-        if not frames:
-            raise ValueError('Video produced no frames at 1 FPS')
     finally:
         done.set()
         monitor.join()
