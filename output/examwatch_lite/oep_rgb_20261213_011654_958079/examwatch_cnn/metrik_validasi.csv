@@ -1,0 +1,2 @@
+model,bagian,frames,positives,accuracy,precision,recall,f1,raw_average_precision,flagged_share,threshold,smoothing_window_sec,events_detected,events,tn,fp,fn,tp
+examwatch_cnn,validation,4298,1384,0.7273150302466264,0.5647130647130647,0.6683526011560693,0.6121773659827928,0.5783950981946319,0.3811074918566775,0.6763195594151814,3,58,83,2201,713,459,925

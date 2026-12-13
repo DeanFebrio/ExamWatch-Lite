@@ -1,0 +1,2 @@
+model,bagian,frames,positives,accuracy,precision,recall,f1,raw_average_precision,flagged_share,threshold,smoothing_window_sec,events_detected,events,tn,fp,fn,tp
+mobilenet_v3_small_imagenet,validation,4298,1384,0.719637040483946,0.7289002557544757,0.20592485549132947,0.3211267605633803,0.5244197835334583,0.09097254536993951,0.9344502985477448,1,27,83,2808,106,1099,285

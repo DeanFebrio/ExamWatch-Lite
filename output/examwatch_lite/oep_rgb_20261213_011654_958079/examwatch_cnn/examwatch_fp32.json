@@ -1,0 +1,41 @@
+{
+  "architecture": "examwatch_cnn",
+  "dtype": "fp32",
+  "height": 144,
+  "width": 192,
+  "mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "std": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "fps": 1,
+  "frame_width": 320,
+  "smoothing": "causal",
+  "motion_input": false,
+  "artifact_sha256": "ae542cef10da0bca775b5c8b877ac0a62076791a9d475b97808fc286b9143da0",
+  "window_sec": 3,
+  "threshold": 0.6763195594151814,
+  "recall": 0.6683526011560693,
+  "feasible": true,
+  "accuracy": 0.7273150302466264,
+  "balanced_accuracy": 0.7118358750461198,
+  "f1": 0.6121773659827928,
+  "events_detected": 58,
+  "events": 83,
+  "flagged_clips": 145,
+  "subject_mean_recall": 0.560122377831,
+  "true_positive_frames": 925,
+  "flagged_frames": 1638,
+  "flagged_share": 0.3811074918566775,
+  "per_subject_recall": {
+    "subject4": 0.8366013071895425,
+    "subject5": 0.11188811188811189,
+    "subject11": 0.4368932038834951,
+    "subject18": 0.8551068883610451
+  }
+}

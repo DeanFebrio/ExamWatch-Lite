@@ -1,0 +1,240 @@
+ExamWatchNet(
+  (features): Sequential(
+    (0): Sequential(
+      (0): Conv2d(3, 16, kernel_size=(3, 3), stride=(2, 2), padding=(1, 1), bias=False)
+      (1): BatchNorm2d(16, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (2): SiLU(inplace=True)
+    )
+    (1): InvertedResidual(
+      (project_bn): BatchNorm2d(16, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(16, 16, kernel_size=(3, 3), stride=(2, 2), padding=(1, 1), groups=16, bias=False)
+          (1): BatchNorm2d(16, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Conv2d(16, 16, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (2): BatchNorm2d(16, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (2): InvertedResidual(
+      (project_bn): BatchNorm2d(24, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(16, 64, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(64, 64, kernel_size=(3, 3), stride=(2, 2), padding=(1, 1), groups=64, bias=False)
+          (1): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): Conv2d(64, 24, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (3): BatchNorm2d(24, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (3): InvertedResidual(
+      (project_bn): BatchNorm2d(24, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(24, 96, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(96, 96, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), groups=96, bias=False)
+          (1): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): Conv2d(96, 24, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (3): BatchNorm2d(24, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (4): InvertedResidual(
+      (project_bn): BatchNorm2d(40, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(24, 96, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(96, 96, kernel_size=(5, 5), stride=(2, 2), padding=(2, 2), groups=96, bias=False)
+          (1): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(96, 8, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(8, 96, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(96, 40, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(40, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (5): InvertedResidual(
+      (project_bn): BatchNorm2d(40, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(40, 160, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(160, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(160, 160, kernel_size=(5, 5), stride=(1, 1), padding=(2, 2), groups=160, bias=False)
+          (1): BatchNorm2d(160, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(160, 10, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(10, 160, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(160, 40, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(40, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (6): InvertedResidual(
+      (project_bn): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(40, 160, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(160, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(160, 160, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), groups=160, bias=False)
+          (1): BatchNorm2d(160, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(160, 10, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(10, 160, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(160, 64, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (7): InvertedResidual(
+      (project_bn): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(64, 256, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), groups=256, bias=False)
+          (1): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(256, 16, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(16, 256, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(256, 64, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (8): InvertedResidual(
+      (project_bn): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(64, 256, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), groups=256, bias=False)
+          (1): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(256, 16, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(16, 256, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(256, 64, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (9): InvertedResidual(
+      (project_bn): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(64, 256, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(256, 256, kernel_size=(3, 3), stride=(2, 2), padding=(1, 1), groups=256, bias=False)
+          (1): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(256, 16, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(16, 256, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(256, 96, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (10): InvertedResidual(
+      (project_bn): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(96, 384, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(384, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(384, 384, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), groups=384, bias=False)
+          (1): BatchNorm2d(384, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(384, 24, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(24, 384, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(384, 96, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(96, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (11): InvertedResidual(
+      (project_bn): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (block): Sequential(
+        (0): Sequential(
+          (0): Conv2d(96, 576, kernel_size=(1, 1), stride=(1, 1), bias=False)
+          (1): BatchNorm2d(576, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (1): Sequential(
+          (0): Conv2d(576, 576, kernel_size=(5, 5), stride=(1, 1), padding=(2, 2), groups=576, bias=False)
+          (1): BatchNorm2d(576, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+          (2): SiLU(inplace=True)
+        )
+        (2): SqueezeExcite(
+          (reduce): Conv2d(576, 24, kernel_size=(1, 1), stride=(1, 1))
+          (expand): Conv2d(24, 576, kernel_size=(1, 1), stride=(1, 1))
+          (activation): SiLU(inplace=True)
+        )
+        (3): Conv2d(576, 128, kernel_size=(1, 1), stride=(1, 1), bias=False)
+        (4): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      )
+    )
+    (12): Sequential(
+      (0): Conv2d(128, 512, kernel_size=(1, 1), stride=(1, 1), bias=False)
+      (1): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+      (2): SiLU(inplace=True)
+    )
+  )
+  (classifier): Sequential(
+    (0): Dropout(p=0.2, inplace=False)
+    (1): Linear(in_features=512, out_features=1, bias=True)
+  )
+)
