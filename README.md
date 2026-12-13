@@ -73,7 +73,7 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 
 | Bagian notebook | Isi |
 |---|---|
-| 0. Persiapan | Lokasi data, folder eksperimen, dan `TRAIN_MODELS` (bawaan: `False`) |
+| 0. Persiapan | Lokasi data dan folder eksperimen |
 | 1–3. Data dan EDA | Audit video, ekstraksi 1 FPS, histogram, distribusi label per bagian dan per peserta, garis waktu, serta grafik kecerahan dan perubahan intensitas dari data pelatihan dan validasi |
 | 4. Contoh webcam | Tiga pasangan cuplikan MP4 dan frame dari peserta pelatihan, dengan label dan kode anotasi |
 | 5. Aturan bersama | Fungsi pelatihan, evaluasi, dan penandaan |
@@ -83,11 +83,10 @@ Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.i
 
 ### Kaggle
 
-1. Impor `examwatch_lite.ipynb` dan tambahkan `raajanwankhade/oep-dataset` di **Add Input**. Pilih **Save Version → Save & Run All**. Grafik disimpan di `/kaggle/working/examwatch_lite/<RUN_NAME>/visualisasi/`. Frame sementara disimpan di `/tmp`; MP4 dan PNG contoh webcam hanya diekspor jika `SHOW_WEBCAM_EXAMPLES=True`.
-2. **Presentasi tanpa model:** pertahankan `TRAIN_MODELS=False` dan lampirkan arsip `results/version_3/` sebagai Input Kaggle dengan struktur `version_3/<model>/`. Tambahkan `validation_predictions.csv` ke folder kedua model bila garis waktu prediksi diperlukan. Salinan yang sudah dieksekusi dapat menampilkan hasil arsip tanpa Input tambahan.
-3. **Pelatihan baru:** ubah `TRAIN_MODELS=True`, pilih GPU, dan aktifkan internet untuk mengunduh bobot ImageNet. Setiap **Run All** memulai CNN RGB lalu MobileNet RGB di folder eksperimen baru. Biarkan `FINAL_TEST=False` selama pemilihan model.
+1. Impor `examwatch_lite.ipynb`, tambahkan `raajanwankhade/oep-dataset` di **Add Input**, pilih GPU, dan aktifkan internet untuk mengunduh bobot ImageNet.
+2. Pilih **Save Version → Save & Run All**. Notebook melatih dan mengevaluasi CNN RGB, lalu MobileNet RGB. Lihat hasilnya di tab **Output**, di `examwatch_lite/oep_rgb_<waktu>/`. Biarkan `FINAL_TEST=False` selama pemilihan model.
 
-Hasil per model mencakup `best.pt`, `last.pt`, `config.json`, `history.csv`, `status.json`, `metrik_validasi.csv`, dan `validation_predictions.csv`. Evaluasi uji menambah `metrik_uji.csv`, `test_predictions.csv`, dan `final_protocol.json`. Tabel terbaca di notebook, dan semua gambar yang ditampilkan tersimpan satu kali di folder `visualisasi/`.
+Hasil per model mencakup `best.pt`, `last.pt`, `config.json`, `arsitektur_model.txt`, `history.csv`, `status.json`, `metrik_validasi.csv`, dan `validation_predictions.csv`. Evaluasi uji menambah `metrik_uji.csv`, `test_predictions.csv`, dan `final_protocol.json`. Grafik tersimpan di `visualisasi/`. Frame sementara disimpan di `/tmp`; MP4 dan PNG contoh webcam hanya diekspor jika `SHOW_WEBCAM_EXAMPLES=True`.
 
 ### Lokal
 
