@@ -14,3 +14,5 @@ last.pt
 /kaggle results/
 *.ts
 /results/**/*.pt
+!streamlit/assets/validasi/*/validation_predictions.csv
+!streamlit/assets/model/examwatch_cnn/examwatch_fp32.ts

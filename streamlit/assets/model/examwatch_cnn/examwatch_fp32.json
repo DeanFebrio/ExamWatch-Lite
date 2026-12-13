@@ -1,0 +1,27 @@
+{
+  "architecture": "examwatch_cnn",
+  "dtype": "fp32",
+  "height": 144,
+  "width": 192,
+  "mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "std": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "fps": 1,
+  "frame_width": 320,
+  "smoothing": "causal",
+  "artifact_sha256": "7b58e38bebcf7f776e60acd7d2d93519944cf154e9e1e2f3807ddde1525029f6",
+  "window_sec": 15,
+  "threshold": 0.20914918581644695,
+  "recall": 0.721820809248555,
+  "subject_mean_recall": 0.556104109828924,
+  "true_positive_frames": 999,
+  "flagged_frames": 1719,
+  "flagged_share": 0.399953466728711
+}

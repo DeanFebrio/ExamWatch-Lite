@@ -1,19 +1,15 @@
 import base64
 import pickle
 import subprocess
-import sys
 
 import altair as alt
 import streamlit as st
 
 from pipeline import (
     ARCHIVE, EXAMPLES, MODELS, ROOT, VALIDATION_SUBJECTS, archive_metrics, archive_predictions, codes_at,
-    count_flags, example_pair, infer, intervals, make_clip, read_annotations, webcam_videos,
+    count_flags, example_pair, infer, intervals, read_annotations, webcam_videos,
 )
 
-
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))  # Resolve review_video even when launched outside the repo root.
 
 MODEL_NAMES = list(MODELS.values())
 # The gray reference and two model colors distinguish tracks and stay consistent in both charts.
@@ -122,19 +118,14 @@ def show_comparison():
 
     video = webcam_videos().get(subject)
     if video is None:
-        st.info(f'Video webcam {subject} belum tersedia di folder `dataset/`.')
+        st.info(f'Video webcam {subject} belum tersedia di `streamlit/assets/video_validasi/`.')
         return
     selection = (subject, start, end)
     if st.button('Putar cuplikan', type='primary'):
-        st.session_state.pop('comparison_clip', None)
-        try:
-            with st.spinner('Menyiapkan cuplikan lokal…'):
-                st.session_state.comparison_clip = (selection, make_clip(video, start, end))
-        except (OSError, ValueError) as error:
-            st.error(f'Cuplikan tidak dapat diputar. {error}')
+        st.session_state.comparison_clip = selection
     clip = st.session_state.get('comparison_clip')
-    if clip is not None and clip[0] == selection:
-        st.video(clip[1], width=640, autoplay=True, muted=True)
+    if clip == selection:
+        st.video(str(video), start_time=start, end_time=end, width=640, autoplay=True, muted=True)
 
 
 def show_examples():
@@ -143,16 +134,11 @@ def show_examples():
     subject = st.selectbox('Peserta contoh', list(EXAMPLES))
     st.caption('Label 0 berarti tidak ada anotasi aktif. Satu frame saja tidak cukup untuk menyimpulkan '
                'apakah peserta mencontek.')
-    video = webcam_videos().get(subject)
-    if video is None or not video.with_name('gt.txt').is_file():
-        st.info(f'Contoh {subject} memerlukan video webcam dan `gt.txt` di folder `dataset/`.')
-        return
-
     if st.button('Tampilkan contoh', type='primary'):
         st.session_state.pop('example_media', None)
         try:
             with st.spinner('Menyiapkan dua cuplikan dan frame contoh…'):
-                st.session_state.example_media = (subject, example_pair(video, subject))
+                st.session_state.example_media = (subject, example_pair(subject))
         except (OSError, ValueError) as error:
             st.error(f'Contoh tidak dapat dimuat. {error}')
     media = st.session_state.get('example_media')
@@ -183,8 +169,10 @@ def show_demo():
     video = videos.get(subject)
     uploaded = st.file_uploader('Pilih video dari perangkat', type=['mp4', 'avi', 'mkv', 'mov', 'webm']) if subject is None else None
     if video is None and uploaded is None:
-        st.info('Pilih peserta dengan video webcam lokal atau unggah video untuk memulai.')
+        st.info('Pilih video validasi yang tersedia atau unggah video untuk memulai.')
         return
+    if video is not None:
+        st.caption('Video validasi telah dikompresi untuk deploy. Hasil inferensi demo dapat berbeda dari arsip.')
 
     source = (subject, video) if video is not None else (uploaded.name, uploaded.file_id)
     if st.button('Analisis video', type='primary'):
@@ -239,7 +227,7 @@ def main():
     st.set_page_config(page_title='ExamWatch-Lite', layout='wide')
     st.html('<style>main video { aspect-ratio: 4 / 3; object-fit: contain; }</style>')
     st.sidebar.header('ExamWatch-Lite')
-    st.sidebar.caption('Demo lokal · Dataset MSU OEP')
+    st.sidebar.caption('Arsip validasi · Dataset MSU OEP')
     page = st.navigation([
         st.Page(show_comparison, title='Perbandingan per Peserta', default=True),
         st.Page(show_summary, title='Ringkasan Validasi'),

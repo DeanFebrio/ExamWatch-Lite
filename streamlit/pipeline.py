@@ -1,14 +1,16 @@
 import csv
+import hashlib
 import json
 import subprocess
+from collections import deque
 from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / 'kaggle results' / 'version 3' / 'examwatch_lite' / 'oep_v3'
-METRICS_ARCHIVE = ROOT / 'archive' / 'results' / 'version_3'
+ROOT = Path(__file__).resolve().parent
+ASSETS = ROOT / 'assets'
+ARCHIVE = ASSETS / 'validasi'
 MODELS = {
     'examwatch_cnn': 'ExamWatch CNN',
     'mobilenet_v3_small_imagenet': 'MobileNetV3-Small',
@@ -27,11 +29,8 @@ def read_json(path):
 
 
 def archive_metrics():
-    for root in (ARCHIVE, METRICS_ARCHIVE):
-        paths = {name: root / model / 'validation_metrics.json' for model, name in MODELS.items()}
-        if all(path.is_file() for path in paths.values()):
-            return {name: read_json(path) for name, path in paths.items()}, root
-    raise FileNotFoundError('Berkas validation_metrics.json untuk kedua model tidak ditemukan.')
+    paths = {name: ARCHIVE / model / 'validation_metrics.json' for model, name in MODELS.items()}
+    return {name: read_json(path) for name, path in paths.items()}, ARCHIVE
 
 
 def archive_predictions(subject):
@@ -72,15 +71,8 @@ def count_flags(labels, flags):
 
 
 def webcam_videos():
-    videos = {}
-    for root in (ROOT / 'dataset', ROOT / 'dataset' / 'OEP database'):
-        for folder in sorted(root.glob('subject*')):
-            if not folder.name.removeprefix('subject').isdigit():
-                continue
-            matches = sorted(folder.glob('*1.avi'))
-            if len(matches) == 1 and matches[0].is_file():
-                videos.setdefault(folder.name, matches[0])
-    return dict(sorted(videos.items(), key=lambda item: int(item[0][7:])))
+    return {subject: ASSETS / 'video_validasi' / subject / 'video.mp4' for subject in VALIDATION_SUBJECTS
+            if (ASSETS / 'video_validasi' / subject / 'video.mp4').is_file()}
 
 
 def read_annotations(path):
@@ -119,42 +111,58 @@ def ffmpeg(*args):
     return result.stdout
 
 
-def make_clip(video, start, end):
-    with TemporaryDirectory() as tmp:
-        target = Path(tmp) / 'clip.mp4'
-        ffmpeg('-ss', str(start), '-i', str(video), '-t', str(end - start), '-map', '0:v:0', '-an',
-               '-vf', 'scale=480:-2', '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p',
-               '-movflags', '+faststart', str(target))
-        return target.read_bytes()
+def example_pair(subject):
+    folder = ASSETS / 'contoh_oep' / subject
+    metadata = read_json(folder / 'metadata.json')
+    if len(metadata) != 2 or any((row['start'], row['end'], row['frame']) != expected
+                                  for row, expected in zip(metadata, EXAMPLES[subject], strict=True)):
+        raise ValueError(f'Metadata contoh {subject} tidak cocok.')
+    return [((folder / f'label{label}.mp4').read_bytes(), (folder / f'label{label}.jpg').read_bytes(), row['codes'])
+            for label, row in enumerate(metadata)]
 
 
-def example_pair(video, subject):
-    annotations = read_annotations(video.with_name('gt.txt'))
-    examples = []
-    for label, (start, end, second) in enumerate(EXAMPLES[subject]):
-        if any(bool(codes_at(annotations, t)) != label for t in range(start, end)):
-            raise ValueError(f'Label di gt.txt tidak cocok dengan rentang contoh {subject}.')
-        clip = make_clip(video, start, end)
-        frame = ffmpeg('-i', str(video), '-an', '-vf',
-                       f'fps=1:start_time=0,scale=320:-2,select=eq(n\\,{second})', '-frames:v', '1',
-                       '-q:v', '3', '-c:v', 'mjpeg', '-f', 'image2pipe', 'pipe:1')
-        if not frame:
-            raise ValueError(f'Video tidak memiliki frame contoh pada detik {second}.')
-        examples.append((clip, frame, ', '.join(codes_at(annotations, second))))
-    return examples
+def frame_scores(model, paths, rule):
+    import torch
+    from PIL import Image
+    from torchvision import transforms
+
+    transform = transforms.Compose([transforms.Resize((rule['height'], rule['width']), antialias=True),
+                                    transforms.ToTensor(), transforms.Normalize(rule['mean'], rule['std'])])
+    previous_gray = None
+    with torch.inference_mode():
+        for path in paths:
+            with Image.open(path) as image:
+                frame = transform(image.convert('RGB'))
+            if rule.get('motion_input', False):
+                gray = transforms.functional.rgb_to_grayscale(frame)
+                delta = torch.zeros_like(gray) if previous_gray is None else (gray - previous_gray).abs() * 0.5
+                frame = torch.cat((frame, delta))
+                previous_gray = gray
+            yield torch.sigmoid(model(frame.unsqueeze(0)).float()).item()
+
+
+def flag_scores(scores, window, threshold):
+    prefix = deque([0.0], maxlen=window + 1)
+    for score in scores:
+        prefix.append(prefix[-1] + score)
+        yield (prefix[-1] - prefix[0]) / (len(prefix) - 1) >= threshold
 
 
 def infer(video, uploaded=None):
     import torch
     from torchvision.models import mobilenet_v3_small
 
-    from review_video import extract_frames, flag_scores, frame_scores, read_runtime_rule
-
-    cnn_dir, mobile_dir = (ARCHIVE / model for model in MODELS)
+    cnn_dir, mobile_dir = (ASSETS / 'model' / model for model in MODELS)
     artifact = cnn_dir / 'examwatch_fp32.ts'
-    cnn_rule = read_runtime_rule(artifact)
+    cnn_rule = read_json(artifact.with_suffix('.json'))
+    if hashlib.sha256(artifact.read_bytes()).hexdigest() != cnn_rule['artifact_sha256']:
+        raise ValueError('Bobot CNN tidak cocok dengan aturan validasi.')
+    if cnn_rule['smoothing'] != 'causal' or cnn_rule['fps'] != 1 or cnn_rule['dtype'] != 'fp32':
+        raise ValueError('Aturan CNN tidak didukung.')
+    if type(cnn_rule.get('motion_input', False)) is not bool:
+        raise ValueError('Pengaturan input gerak CNN tidak valid.')
     config = read_json(mobile_dir / 'config.json')
-    metrics = read_json(mobile_dir / 'validation_metrics.json')
+    metrics = read_json(ARCHIVE / 'mobilenet_v3_small_imagenet' / 'validation_metrics.json')
     preprocessing = config['preprocessing']
     if config['protocol'] != metrics['protocol'] or preprocessing['frames_per_second'] != cnn_rule['fps']:
         raise ValueError('Aturan validasi kedua artefak tidak kompatibel untuk pengambilan frame yang sama.')
@@ -175,7 +183,12 @@ def infer(video, uploaded=None):
         if uploaded is not None:
             video = folder / 'video'
             video.write_bytes(uploaded.getbuffer())
-        paths = extract_frames(video, folder, cnn_rule['frame_width'], uploaded=uploaded is not None)
+        options = ['-protocol_whitelist', 'file', '-format_whitelist', 'avi,mov,matroska,webm'] if uploaded is not None else []
+        ffmpeg(*options, '-i', str(video), '-an', '-vf', f"fps=1:start_time=0,scale={cnn_rule['frame_width']}:-2",
+               '-q:v', '3', '-start_number', '0', str(folder / 'frame_%06d.jpg'))
+        paths = sorted(folder.glob('frame_*.jpg'))
+        if not paths:
+            raise ValueError('Video tidak menghasilkan frame pada 1 FPS.')
         return {
             name: list(flag_scores(frame_scores(model, paths, rule), rule['window_sec'], rule['threshold']))
             for name, model, rule in zip(MODELS.values(), (cnn, mobile), (cnn_rule, mobile_rule), strict=True)

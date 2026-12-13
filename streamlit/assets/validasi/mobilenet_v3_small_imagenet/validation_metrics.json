@@ -1,0 +1,219 @@
+{
+  "protocol": 3,
+  "frames": 4298,
+  "positives": 1384,
+  "prevalence": 0.3220102373196836,
+  "threshold": 0.4543317824602127,
+  "accuracy": 0.6761284318287576,
+  "precision": 0.4976717112922002,
+  "recall": 0.6177745664739884,
+  "f1": 0.5512572533849129,
+  "macro_f1": 0.648944971796206,
+  "flagged_share": 0.39972080037226615,
+  "confusion_matrix": [
+    [
+      2051,
+      863
+    ],
+    [
+      529,
+      855
+    ]
+  ],
+  "smoothed_average_precision": 0.558923008404312,
+  "smoothing_window_sec": 15,
+  "threshold_tuned_on_this_split": true,
+  "raw_average_precision": 0.5437166242577578,
+  "raw_subject_macro_ap": 0.40508926657860106,
+  "events": {
+    "events": 83,
+    "events_detected": 53,
+    "flagged_clips_per_hour": 43.55514192647743,
+    "event_recall": 0.6385542168674698,
+    "false_positive_seconds": 863,
+    "false_positive_minutes_per_hour": 12.047463936714749
+  },
+  "per_code": {
+    "1": {
+      "subjects": 3,
+      "overlap_seconds": 149,
+      "frames": 217,
+      "frame_recall": 0.8894009216589862,
+      "events": 54,
+      "event_recall": 0.8518518518518519
+    },
+    "2": {
+      "subjects": 4,
+      "overlap_seconds": 150,
+      "frames": 953,
+      "frame_recall": 0.8205666316894019,
+      "events": 60,
+      "event_recall": 0.7333333333333333
+    },
+    "3": {
+      "subjects": 2,
+      "overlap_seconds": 1,
+      "frames": 293,
+      "frame_recall": 0.017064846416382253,
+      "events": 8,
+      "event_recall": 0.375
+    },
+    "6": {
+      "subjects": 1,
+      "overlap_seconds": 0,
+      "frames": 71,
+      "frame_recall": 0.28169014084507044,
+      "events": 3,
+      "event_recall": 0.3333333333333333
+    }
+  },
+  "baselines": {
+    "flag_every_frame_f1": 0.4871524111228441,
+    "constant_average_precision": 0.3220102373196836,
+    "subject_mean_f1_flag_every_frame": 0.42293570022667626,
+    "subject_macro_ap_constant": 0.2910349994589385,
+    "ap_subjects": 4,
+    "positive_f1_subjects": 4,
+    "total_subjects": 4
+  },
+  "per_subject": {
+    "subject4": {
+      "frames": 879,
+      "positives": 153,
+      "prevalence": 0.17406143344709898,
+      "threshold": 0.4543317824602127,
+      "accuracy": 0.7519908987485779,
+      "precision": 0.16494845360824742,
+      "recall": 0.10457516339869281,
+      "f1": 0.128,
+      "macro_f1": 0.4917188328912467,
+      "flagged_share": 0.11035267349260523,
+      "confusion_matrix": [
+        [
+          645,
+          81
+        ],
+        [
+          137,
+          16
+        ]
+      ],
+      "smoothed_average_precision": 0.2853966986362454,
+      "raw_average_precision": 0.31439142929035846,
+      "group": "actor",
+      "events": {
+        "events": 5,
+        "events_detected": 2,
+        "flagged_clips_per_hour": 28.668941979522184,
+        "event_recall": 0.4,
+        "false_positive_seconds": 81,
+        "false_positive_minutes_per_hour": 5.52901023890785
+      }
+    },
+    "subject5": {
+      "frames": 857,
+      "positives": 286,
+      "prevalence": 0.3337222870478413,
+      "threshold": 0.4543317824602127,
+      "accuracy": 0.48774795799299886,
+      "precision": 0.21348314606741572,
+      "recall": 0.1993006993006993,
+      "f1": 0.20614828209764918,
+      "macro_f1": 0.4140129868713913,
+      "flagged_share": 0.3115519253208868,
+      "confusion_matrix": [
+        [
+          361,
+          210
+        ],
+        [
+          229,
+          57
+        ]
+      ],
+      "smoothed_average_precision": 0.29064450044593215,
+      "raw_average_precision": 0.3215756403349438,
+      "group": "actor",
+      "events": {
+        "events": 23,
+        "events_detected": 10,
+        "flagged_clips_per_hour": 37.80630105017503,
+        "event_recall": 0.43478260869565216,
+        "false_positive_seconds": 210,
+        "false_positive_minutes_per_hour": 14.7024504084014
+      }
+    },
+    "subject11": {
+      "frames": 1055,
+      "positives": 103,
+      "prevalence": 0.0976303317535545,
+      "threshold": 0.4543317824602127,
+      "accuracy": 0.7744075829383886,
+      "precision": 0.18604651162790697,
+      "recall": 0.3883495145631068,
+      "f1": 0.25157232704402516,
+      "macro_f1": 0.5593799135220126,
+      "flagged_share": 0.2037914691943128,
+      "confusion_matrix": [
+        [
+          777,
+          175
+        ],
+        [
+          63,
+          40
+        ]
+      ],
+      "smoothed_average_precision": 0.2679874068965341,
+      "raw_average_precision": 0.2856174263150763,
+      "group": "real_exam",
+      "events": {
+        "events": 14,
+        "events_detected": 2,
+        "flagged_clips_per_hour": 34.12322274881517,
+        "event_recall": 0.14285714285714285,
+        "false_positive_seconds": 175,
+        "false_positive_minutes_per_hour": 9.952606635071088
+      }
+    },
+    "subject18": {
+      "frames": 1507,
+      "positives": 842,
+      "prevalence": 0.5587259455872594,
+      "threshold": 0.4543317824602127,
+      "accuracy": 0.670205706702057,
+      "precision": 0.6514486391571555,
+      "recall": 0.8812351543942993,
+      "f1": 0.7491166077738516,
+      "macro_f1": 0.6339968324445251,
+      "flagged_share": 0.7558062375580624,
+      "confusion_matrix": [
+        [
+          268,
+          397
+        ],
+        [
+          100,
+          742
+        ]
+      ],
+      "smoothed_average_precision": 0.7222602111733007,
+      "raw_average_precision": 0.6987725703740257,
+      "group": "real_exam",
+      "events": {
+        "events": 41,
+        "events_detected": 39,
+        "flagged_clips_per_hour": 62.11015262110153,
+        "event_recall": 0.9512195121951219,
+        "false_positive_seconds": 397,
+        "false_positive_minutes_per_hour": 15.806237558062374
+      }
+    }
+  },
+  "subject_mean_f1": 0.33370930422888145,
+  "subject_f1_bootstrap_95": [
+    0.15889308176100628,
+    0.6133745263548009
+  ],
+  "negative_only_false_seconds": 0
+}
