@@ -1,126 +1,237 @@
 # ExamWatch-Lite
 
-## 1. Introduction
+**Lightweight Perception and Decision-Making by Computer Vision**
 
-ExamWatch-Lite menguji apakah CNN ringan yang dilatih **dari nol** dapat menandai detik-detik video webcam ujian online yang berada di dalam interval perilaku beranotasi pada **MSU Online Exam Proctoring (OEP)**. Skor model dipakai untuk menandai cuplikan yang perlu ditinjau manusia. Satu frame tidak cukup untuk memastikan seseorang curang.
+ExamWatch-Lite merupakan proyek deteksi dan klasifikasi indikasi kecurangan ujian online menggunakan dua sudut pandang: webcam yang menghadap peserta dan wearcam yang merekam arah pandang peserta. Penelitian membandingkan klasifikasi perilaku langsung dengan pendekatan object detection yang dilanjutkan dengan klasifikasi perilaku.
 
-Aturan model:
+Seluruh model utama dilatih dari bobot acak (*non-pretrained*). Eksperimen kompresi mengukur perubahan akurasi, F1-score, ukuran model dan latensi untuk menilai kelayakan deployment pada perangkat dengan sumber daya terbatas. Prediksi digunakan sebagai indikasi perilaku untuk ditinjau manusia.
 
-- **Model utama `examwatch_cnn`** dirancang sendiri dan dilatih dari bobot acak, tanpa bobot pralatih.
-- **Model pralatih hanya pembanding.** MobileNetV3-Small dengan bobot ImageNet dilatih dan dievaluasi dengan protokol yang sama, lalu hasilnya ditampilkan berdampingan dengan model utama.
+## 1. Struktur penelitian
 
-## 2. About the Dataset
-
-Bagian eksplorasi di [`examwatch_lite.ipynb`](examwatch_lite.ipynb) menampilkan durasi video, pembagian peserta, dan garis waktu label. Aktifkan `SHOW_WEBCAM_EXAMPLES` untuk melihat tiga pasangan cuplikan dan frame di dalam serta di luar anotasi.
-
-**Sumber:** [MSU Online Exam Proctoring Dataset, Kaggle](https://www.kaggle.com/datasets/raajanwankhade/oep-dataset). Pembuatnya Yousef Atoum, Liping Chen, Alex X. Liu, Stephen D. H. Hsu, dan Xiaoming Liu (*Automated Online Exam Proctoring*, IEEE Transactions on Multimedia).
-
-- Menurut `READ_ME.txt` dataset, ada 24 mahasiswa MSU:
-  - **15 aktor** (`subject1`–`subject9`, `subject17`, `subject20`–`subject24`) memerankan kecurangan tanpa instruksi khusus.
-  - **9 peserta ujian nyata** (`subject10`–`subject16`, `subject18`, `subject19`) perilakunya dipancing oleh pengawas, misalnya dengan diajak bicara, didatangi, atau diberi buku.
-- Setiap folder berisi `gt.txt`, audio `.wav`, video webcam `<username>1.avi`, dan video wearcam `<username>2.avi`. Proyek ini hanya memakai webcam dan `gt.txt`.
-- Setiap baris `gt.txt` berisi `MMSS MMSS kode`, yaitu waktu mulai, waktu selesai, dan jenis perilaku. Notebook merujuk paper asli OEP untuk arti kode 1–5; arti kode 6 pada data lokal belum terverifikasi.
-  - Pada data lokal yang diperiksa, jumlah interval per kode adalah: kode 1: 192, kode 2: 285, kode 3: 52, kode 5: 15, kode 6: 21.
-  - Label `1` berarti detik itu berada di dalam interval `[mulai, selesai)` mana pun; label `0` berarti di luar anotasi.
-  - Kode perilaku tetap disimpan di manifest untuk analisis per kode.
-- Ekstraksi lokal sebelumnya menghasilkan **25.136 frame**: 6.726 berlabel `1` dan 18.410 berlabel `0`. Ini statistik data, bukan hasil training.
-- Pembagian dilakukan per peserta dengan `split_seed = 42`, dan proporsi aktor serta ujian nyata dijaga. Frame satu peserta tidak pernah muncul di dua split.
-
-  | Split | Peserta | Frame | Positif | F1 baseline "tandai semua" |
-  |---|---|---:|---:|---:|
-  | Train | 9 aktor + 5 ujian nyata | 14.493 | 24,7% | – |
-  | Validation | subject4, 5, 11, 18 | 4.298 | 32,2% | 0,487 |
-  | Test | subject1, 2, 10, 19, 20, 21 | 6.345 | 27,7% | 0,434 |
-
-## 3. Methods
-
-1. **Preprocessing.** FFmpeg mengambil satu frame per detik (`fps=1:start_time=0`, frame ke-n ≈ detik ke-n) dengan lebar 320 px.
-   - Frame ditulis ke folder sementara, lalu baru dipindahkan setelah lolos pemeriksaan, sehingga proses yang terputus tidak meninggalkan output setengah jadi.
-   - `manifest.csv` dibangun ulang dari `gt.txt`. Reuse memerlukan hash video, filter dan versi FFmpeg, serta hash JPEG yang sesuai; checkpoint juga memeriksa isi gambar. Cache lama tanpa identitas ini diekstrak ulang.
-   - Seluruh frame diubah ukurannya menjadi **192 × 144** (4:3, tanpa padding). Model utama memakai skala RGB [-1, 1]. V6 menguji kanal tambahan [0, 1] berisi selisih intensitas absolut terhadap frame satu detik sebelumnya. Kanal ini nol di awal video atau setelah jeda. Flip dan color jitter memakai parameter yang sama untuk kedua frame saat training.
-2. **Model utama, non-pretrained.** `examwatch_cnn` adalah CNN rancangan sendiri dengan desain blok yang terinspirasi MobileNetV3: stem konvolusi, 11 blok inverted residual (depthwise-separable, sebagian dengan squeeze-excite), lalu head 1 logit.
-   - Dilatih 100% dari inisialisasi acak (Kaiming). Blok residual dimulai sebagai identitas.
-   - Ukuran: **545.405 parameter / 33,0 juta MAC** untuk RGB dan **545.549 parameter / 34,0 juta MAC** untuk RGB + gerak per input 192 × 144. Kedua angka MAC hanya menghitung CNN.
-3. **Pembanding pretrained.** MobileNetV3-Small torchvision dengan bobot ImageNet dan head diganti menjadi 1 logit.
-   - Ukuran: 1.518.881 parameter, 32,1 juta MAC, 5,79 MiB.
-   - Di-fine-tune maksimal 20 epoch (warmup 1, patience 5) dengan learning rate 0,001. Selain itu, split, augmentasi, dan cara memilih epoch serta ambang sama dengan model utama.
-   - Model utama memiliki 2,78 kali lebih sedikit parameter dan sekitar 2,8% lebih banyak MAC. Ukuran unduhan dan kebutuhan RAM diukur terpisah. Perbandingan kedua sistem tidak mengisolasi efek pretraining karena arsitektur, normalisasi dan jadwal training juga berbeda.
-4. **Training.**
-   - Optimizer AdamW, loss weighted BCE dengan `pos_weight` dari train, dan label smoothing 0,05. Langkah dengan loss atau gradien non-finite dilewati, dan checkpoint dengan bobot non-finite ditolak.
-   - Augmentasi hanya pada train. Learning rate memakai warmup linear lalu cosine decay per step.
-   - V6 mempertahankan konfigurasi kontrol v5: batch 64, learning rate 0,001, maksimal 50 epoch, patience 10, dan BCE berbobot kelas. Pertahankan `EVENT_WEIGHTING=False` pada kedua run agar perbandingan menguji fitur gerak.
-   - Pilih akurasi per detik tertinggi di antara kandidat yang menandai maksimal 40% durasi dan 441 klip per 4.298 detik, mendeteksi minimal 58/83 kejadian, dengan recall gabungan ≥65% dan recall rata-rata peserta positif ≥53,62% (ambang persis dari acuan v3). Jika tidak ada yang layak, simpan hasil diagnostik dan jangan buka test. Pada akurasi sama, pilih recall peserta lebih tinggi, lalu lebih sedikit klip, detik, dan jendela lebih pendek.
-   - `seed` (inisialisasi dan augmentasi) terpisah dari `split_seed`, sehingga seed training bisa diganti untuk mengukur variansi tanpa mengubah peserta di tiap split.
-5. **Evaluasi.**
-   - Jendela kausal 1, 3, 5, 9, atau 15 detik dan ambang dipilih di validasi dengan sasaran akurasi yang sama. Evaluasi menghitung ulang aturan pada CPU FP32, lalu memakainya tanpa perubahan pada test. Batas anggaran berlaku pada validasi; porsi aktual test bisa berbeda.
-   - AP gabungan dan AP rata-rata per peserta dihitung dari skor mentah. AP per peserta memakai peserta yang memiliki kedua kelas.
-   - Hasil penandaan: F1, F1 rata-rata per peserta, precision, recall, porsi frame yang ditandai, kejadian beranotasi yang tertandai minimal sekali (baris anotasi yang bersambung digabung menjadi satu kejadian), dan menit positif-palsu per jam video.
-   - Rincian per peserta dan per kode perilaku, ditambah ukuran dan latensi CPU model.
-   - Baseline: tandai semua (F1 = 2p/(1+p)) dan skor konstan (AP = p). Rincian per kode menunjukkan cakupan flag biner; tidak mengidentifikasi jenis perilaku. Interval multikode dapat menerima kredit bersama. Klip/jam dan menit di luar anotasi mengukur durasi video, bukan waktu kerja peninjau. Interval bootstrap diambil antar peserta, bukan antar frame.
-6. **Kompresi dan deployment.** Setelah training utama selesai, `evaluate()` mengekspor CNN yang sama sebagai `examwatch_fp32.ts` dan `examwatch_fp16.ts`, memuat kembali keduanya, lalu memakai aturan (jendela dan ambang) model utama dari validation penuh. Tiap ekspor diperiksa pada 200 detik validation pertama terhadap model fp32 asli (selisih skor maksimum dan kecocokan flag) pada CPU, batch 1. Pemeriksaan sengaja tidak memakai seluruh split, karena fp16 di CPU x86 sekitar 20× lebih lambat dari fp32 (diukur 122 vs 7 ms per frame) dan akan menghabiskan 20–45 menit kuota GPU Kaggle. `compression.json` berisi ukuran artefak dan parameter/buffer, latensi, serta hasil pemeriksaan sampel itu. Penghematan RAM proses dan peningkatan kecepatan tidak diasumsikan dari ukuran bobot. Perangkat harus mendukung operasi FP16 pada CPU.
-
-## 4. Performance Analysis
-
-**[Hasil eksperimen v1 sampai v6](results/README.md)** memuat konfigurasi dan metrik validasi per versi. Hasil test hanya tersedia untuk v1.
-
-**Kaggle v1** memakai input persegi 192 × 192 dan hanya CNN dari nol. Pada 6.345 detik test, F1 0,443 (tandai semua: 0,434); 74,0% video ditandai. Ini bukan hasil pipeline 192 × 144. Enam peserta test v2 pernah dipakai di v1 sehingga bukan holdout baru. Lihat [hasil eksperimen](results/README.md) untuk membedakan run.
-
-Simpan artefak terpilih sesuai petunjuk di [`results/`](results/) dan [`models/`](models/). Jangan commit video, frame, manifest asli, atau output sel berisi gambar peserta. Kaggle mencantumkan lisensi dataset sebagai *Unknown*, jadi periksa izin sumber sebelum membagikan data turunan atau bobot.
-
-## 5. Coding
-
-Seluruh pipeline ada di satu notebook: [`examwatch_lite.ipynb`](examwatch_lite.ipynb). Notebook ini mendeteksi sendiri apakah berjalan di Kaggle atau lokal.
-
-| Bagian notebook | Isi |
+| Notebook | Isi |
 |---|---|
-| 0. Persiapan | Lokasi data dan folder eksperimen |
-| 1–3. Data dan EDA | Audit video, ekstraksi 1 FPS, histogram, distribusi label per bagian dan per peserta, garis waktu, serta grafik kecerahan dan perubahan intensitas dari data pelatihan dan validasi |
-| 4. Contoh webcam | Tiga pasangan cuplikan MP4 dan frame dari peserta pelatihan, dengan label dan kode anotasi |
-| 5. Aturan bersama | Fungsi pelatihan, evaluasi, dan penandaan |
-| 6–7. Model | CNN lalu MobileNet; kurva loss, ringkasan model, tabel metrik, aturan penandaan dan matriks konfusi di sel masing-masing |
-| 8. Perbandingan | Metrik kedua model, F1 per peserta, dan garis waktu prediksi pada cuplikan validasi yang sama |
-| 9. Uji akhir | Opsional untuk eksperimen baru, setelah kedua model yang diminta memenuhi syarat validasi |
+| [`examwatch_lite_eda.ipynb`](examwatch_lite_eda.ipynb) | Eksplorasi dataset OEP, distribusi enam kelas, durasi, sinkronisasi kamera, kecerahan, perubahan intensitas, dan contoh media. |
+| [`examwatch_lite.ipynb`](examwatch_lite.ipynb) | Empat model dual-view classification, ablation fitur, evaluasi dan kompresi. |
+| [`examwatch_lite_detection.ipynb`](examwatch_lite_detection.ipynb) | YOLO11n dan FCOS dari nol, bounding box, klasifikasi perilaku berbasis fitur objek, evaluasi dan kompresi. |
 
-### Kaggle
+EDA telah dijalankan. Hasil eksperimen classification pertama tersedia secara lokal; notebook detection masih dalam tahap pengujian setelah perbaikan stabilitas FCOS. Perbandingan akhir kedua pendekatan akan disusun secara terpisah menggunakan hasil evaluasi pada data OEP yang sama.
 
-1. Impor `examwatch_lite.ipynb`, tambahkan `raajanwankhade/oep-dataset` di **Add Input**, pilih GPU, dan aktifkan internet untuk mengunduh bobot ImageNet.
-2. Pilih **Save Version → Save & Run All**. Notebook melatih dan mengevaluasi CNN RGB, lalu MobileNet RGB. Lihat hasilnya di tab **Output**, di `examwatch_lite/oep_rgb_<waktu>/`. Biarkan `FINAL_TEST=False` selama pemilihan model.
+## 2. Dataset
 
-Hasil per model mencakup `best.pt`, `last.pt`, `config.json`, `arsitektur_model.txt`, `history.csv`, `status.json`, `metrik_validasi.csv`, dan `validation_predictions.csv`. Evaluasi uji menambah `metrik_uji.csv`, `test_predictions.csv`, dan `final_protocol.json`. Grafik tersimpan di `visualisasi/`. Frame sementara disimpan di `/tmp`; MP4 dan PNG contoh webcam hanya diekspor jika `SHOW_WEBCAM_EXAMPLES=True`.
+### MSU Online Exam Proctoring (OEP)
 
-### Lokal
+Sumber: [MSU OEP Dataset di Kaggle](https://www.kaggle.com/datasets/raajanwankhade/oep-dataset) dan [Automated Online Exam Proctoring](https://cvlab.cs.unc.edu/pdfs/Atoum_Chen_Liu_Hsu_Liu_OEP.pdf), Yousef Atoum, Liping Chen, Alex X. Liu, Stephen D. H. Hsu, dan Xiaoming Liu, IEEE Transactions on Multimedia.
 
-```bash
-python -m pip install -r requirements.txt   # plus FFmpeg dan FFprobe di PATH
+Dataset berisi 24 peserta, terdiri dari 15 aktor dan 9 peserta ujian nyata. Setiap peserta memiliki video webcam (`*1.avi`), wearcam (`*2.avi`), audio WAV, dan ground truth `gt.txt`. Penelitian saat ini menggunakan kedua video serta anotasi waktu.
+
+| Karakteristik | Hasil EDA |
+|---|---:|
+| Peserta | 24 |
+| Video webcam / wearcam | 24 / 24 |
+| Resolusi dan FPS asli | 640 × 480, 25 FPS |
+| Durasi setiap kamera (total) | 25.139,04 detik |
+| Gambar hasil ekstraksi 1 FPS | 50.272 |
+| Pasangan frame | 25.136 |
+| Baris anotasi | 565 |
+| Pasangan dengan overlap antarkelas | 332 |
+| Pasangan dengan label eksklusif | 24.804 |
+
+Setiap baris `gt.txt` berisi waktu mulai, waktu selesai, dan kode perilaku. Contoh `0135 0204 1` berarti kode 1 aktif pada interval [01:35, 02:04), dengan batas akhir tidak termasuk.
+
+### Kelas perilaku
+
+| Kode OEP | Indeks model | Kelas | Train | Validation | Test | Total eksklusif |
+|---:|---:|---|---:|---:|---:|---:|
+| 0 | 0 | Di luar anotasi | 10.910 | 2.914 | 4.586 | 18.410 |
+| 1 | 1 | Buku atau catatan | 737 | 68 | 316 | 1.121 |
+| 2 | 2 | Percakapan | 1.424 | 803 | 1.123 | 3.350 |
+| 3 | 3 | Internet | 931 | 292 | 166 | 1.389 |
+| 5 | 4 | Ponsel atau perangkat lain | 81 | 0 | 25 | 106 |
+| 6 | 5 | Belum terverifikasi | 296 | 71 | 61 | 428 |
+| | | **Total** | **14.379** | **4.148** | **6.277** | **24.804** |
+
+Kode 4 tidak ditemukan pada dataset lokal. Arti kode 6 belum terverifikasi dari paper. Timestamp dengan beberapa kode aktif disimpan dalam manifest; 332 pasangan tersebut tidak menjadi target multiclass eksklusif, tetapi tetap digunakan sebagai konteks temporal dan dalam evaluasi biner.
+
+### Pembagian data OEP
+
+Split dilakukan berdasarkan peserta dengan seed 42, sehingga kedua kamera dari seorang peserta selalu berada pada bagian data yang sama.
+
+| Split | Subject ID | Aktor | Ujian nyata | Pasangan 1 FPS |
+|---|---|---:|---:|---:|
+| Train | 3, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 22, 23, 24 | 9 | 5 | 14.493 |
+| Validation | 4, 5, 11, 18 | 2 | 2 | 4.298 |
+| Test | 1, 2, 10, 19, 20, 21 | 4 | 2 | 6.345 |
+| **Total** | **24 peserta** | **15** | **9** | **25.136** |
+
+Kelas ponsel (kode 5) tidak tersedia pada validation dan hanya berasal dari empat peserta. Macro F1 validation untuk pemilihan model dihitung berdasarkan kelas yang memiliki support; test mencakup enam kelas. Pembagian ini dipertahankan untuk konsistensi eksperimen, termasuk peserta test yang pernah dipakai dalam eksperimen terdahulu.
+
+### COCO 2017
+
+[COCO 2017](https://cocodataset.org/#download) menyediakan ground truth bounding box untuk melatih detector. Empat kategori yang dipakai adalah `person`, `book`, `cell phone`, dan `tv`. Kategori `tv` digunakan sebagai indikator objek layar, tetapi tidak membuktikan keberadaan monitor komputer atau penggunaan internet.
+
+Notebook detection mengambil subset deterministik dari `train2017` untuk train dan validation, serta `val2017` untuk test. Kuota maksimalnya adalah 2.700 gambar training dan masing-masing 450 gambar validation/test, termasuk gambar tanpa objek target. Semua anotasi empat kategori pada gambar terpilih dipertahankan, kecuali gambar dengan crowd target atau kotak tidak valid.
+
+## 3. Metode penelitian
+
+### Preprocessing dan EDA
+
+FFmpeg mengekstrak kedua kamera pada 1 FPS (`fps=1:start_time=0,scale=320:-2`, JPEG quality 3). Pasangan webcam dan wearcam dibentuk berdasarkan peserta dan timestamp. Manifest menyimpan kode anotasi asli, indeks kelas dan label biner.
+
+EDA menunjukkan distribusi kelas yang tidak seimbang dan tumpang tindih kecerahan antara interval beranotasi dan di luar anotasi. Analisis perubahan intensitas, durasi kejadian, dan contoh visual dari kedua kamera menjadi dasar pengujian fitur spasial dan temporal.
+
+### A. Dual-view classification
+
+Setiap kamera menggunakan gambar berukuran 192 × 144 dengan lima channel: RGB, Sobel magnitude dan frame difference. Sobel mengekstrak tepi, sedangkan frame difference menjaga informasi lokasi perubahan intensitas dari detik sebelumnya. Rotasi kecil diterapkan bersama pada channel dan urutan frame selama training.
+
+```text
+Webcam + Wearcam → RGB, Sobel, Motion → Shared CNN encoder
+                 → Feature fusion → Classifier → 6 kelas perilaku
 ```
 
-Taruh dataset di `dataset/`. Isinya boleh langsung `dataset/subject1/...` atau masih `dataset/OEP database/subject1/...`. Buka notebook dari root repo, lalu pilih *Run All*. Frame ditulis ke `data/`; hasil dan visualisasi ke `local_outputs/<RUN_NAME>/`. Tabel metrik tampil langsung di notebook. Untuk benchmark video-ke-flag, salin artefak `.ts` dan `.json` pasangannya, lalu jalankan pada mesin yang ingin diukur:
+| Model | Arsitektur |
+|---|---|
+| Standard Dual-View CNN | Konvolusi standar dan pooling, sebagai baseline. |
+| ExamWatch Lightweight CNN | Depthwise-separable convolution, inverted residual dan squeeze-excitation. |
+| ExamWatch Temporal CNN | Encoder ExamWatch dan temporal Conv1D untuk tiga detik terakhir. |
+| ResNet18 Dual-View | Residual blocks [2, 2, 2, 2], dengan stem lima channel. |
 
-```bash
-python review_video.py local_outputs/oep_v6_motion/examwatch_cnn/examwatch_fp32.ts dataset/subject1/Yousef1.avi --target host
+Training menggunakan AdamW, weighted CrossEntropyLoss, maksimal 50 epoch, patience 15, batch size 16 dan best checkpoint berdasarkan validation Macro F1. Ablation membandingkan RGB, RGB + Sobel, dan RGB + Sobel + Motion pada ExamWatch CNN.
+
+### B. Object detection dan klasifikasi perilaku
+
+```text
+COCO 2017 → Training object detector dari nol
+                         ↓
+Webcam + Wearcam → Bounding box, label objek, confidence
+                 → Fitur objek spasial-temporal → MLP → 6 kelas perilaku
 ```
 
-Perintah mengukur pemrosesan offline termasuk ekstraksi JPEG sementara, decode, preprocessing, inferensi dan smoothing. `review_video.py` memakai setelan fitur gerak dari JSON pasangan. RSS puncak adalah sampel proses Python beserta FFmpeg; persentase CPU hanya untuk proses Python. Jalankan lagi dengan `examwatch_fp16.ts` untuk perbandingan. Belum ada pengukuran pada papan embedded fisik.
+| Model | Arsitektur | Presisi training | Learning rate awal |
+|---|---|---|---:|
+| YOLO11n | One-stage detector dari konfigurasi YAML | AMP dengan retry FP32 | 0,001 |
+| FCOS | Anchor-free detector dengan ResNet18-FPN | FP32 | 0,0003 |
 
-### Eksperimen dan resume
+Detector menerima gambar RGB 320 × 240 dan menghasilkan koordinat bounding box `xyxy`, label objek serta confidence. Gambar COCO di-letterbox ke ukuran input dan koordinat anotasi disesuaikan.
 
-- Menjalankan ulang sel pelatihan dalam sesi yang sama memakai `last.pt` di folder eksperimen aktif. Menjalankan ulang seluruh notebook membuat folder baru. `status.json` mencatat epoch aktual dan alasan berhenti.
-- Mengubah hyperparameter pada `RUN_NAME` yang sama akan ditolak dengan pesan yang jelas. Untuk eksperimen baru, pakai `RUN_NAME` baru.
-- `workers` dan path boleh berbeda saat melanjutkan pelatihan, selama manifest dan pembagian peserta cocok. Gunakan `last.pt` untuk melanjutkan pelatihan dan `best.pt` untuk evaluasi. Untuk checkpoint eksperimen terdahulu, gunakan notebook versi asal.
+Untuk setiap kategori objek dan kamera, pipeline mengekstrak jumlah deteksi, confidence maksimum, luas kotak relatif, titik pusat (x, y), gerakan regional dan perubahan titik pusat. Fitur empat kategori dari dua kamera dan tiga detik terakhir menghasilkan 168 nilai masukan MLP. MLP belajar dari label perilaku OEP, menggunakan weighted CrossEntropyLoss dan normalisasi berdasarkan train.
 
-### Tes
+Detector dilatih maksimal 50 epoch dengan patience 15, batch size 8 dan checkpoint terbaik berdasarkan validation mAP@50:95. MLP memilih checkpoint berdasarkan validation Macro F1. FCOS memakai gradient clipping dan pemulihan epoch dengan learning rate yang lebih rendah apabila training tidak stabil secara numerik. Jika pemulihan gagal setelah terdapat epoch yang valid, status penghentian dicatat dan checkpoint terbaik tetap dievaluasi.
+
+### Kompresi model
+
+| Teknik | Classification | Detection |
+|---|---|---|
+| FP16 | Ekspor TorchScript FP16 untuk inferensi GPU | Penyimpanan bobot FP16, dimuat kembali ke FP32 |
+| INT8 | Static post-training quantization ONNX, kalibrasi dari train | Penyimpanan bobot INT8 dengan skala per tensor, dekuantisasi saat inferensi |
+| Channel reduction + knowledge distillation | Student dengan lebar channel 50% | Tidak termasuk dalam eksperimen saat ini |
+
+Seluruh evaluasi compression menggunakan validation dan test. Pada detection, ukuran file mencakup detector, MLP, parameter normalisasi serta metadata. Latency pipeline mencakup deteksi, postprocessing, ekstraksi fitur dan MLP. Pengujian INT8 penyimpanan pada detector tidak mengukur kecepatan kernel INT8.
+
+## 4. Evaluasi performa
+
+| Aspek | Metrik |
+|---|---|
+| Klasifikasi enam kelas OEP | Accuracy, macro precision, macro recall, Macro F1, Weighted F1, classification report, confusion matrix |
+| Deteksi indikasi perilaku | Binary F1, event recall, menit positif palsu per jam video |
+| Object detection pada subset COCO | mAP@50, mAP@50:95, precision, recall, mean matched IoU |
+| Efisiensi | Jumlah parameter, MACs Conv/Linear, ukuran artefak dan latensi |
+| Kompresi | Accuracy, F1, ukuran, dan latensi sebelum/sesudah; khusus detector juga mAP |
+
+### Hasil classification pertama
+
+Hasil aktual dari `kaggle results/classification_1/examwatch-output/output/evaluation/model_comparison.csv`. Metrik multiclass dihitung pada 4.148 sampel validation dan 6.277 sampel test. Semua model menggunakan RGB + Sobel + Motion.
+
+| Model | Accuracy validation | Macro F1 validation | Accuracy test | Macro F1 test | Parameter | MACs (juta) | Ukuran FP32 (MiB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Standard CNN | 73,02% | 0,4290 | 72,61% | 0,3479 | 455.910 | 211,08 | 1,80 |
+| ExamWatch CNN | 70,13% | 0,4221 | 64,81% | 0,3189 | 402.358 | 47,11 | 1,84 |
+| Temporal CNN | 69,14% | 0,4407 | 58,16% | 0,2818 | 467.894 | 141,34 | 2,09 |
+| ResNet18 | 67,50% | 0,4137 | 64,33% | 0,3439 | 11.314.758 | 2.135,79 | 43,38 |
+
+Temporal CNN memperoleh Macro F1 validation tertinggi pada run ini, tetapi performanya turun pada test. Standard CNN memiliki accuracy test tertinggi di antara empat model asli, sedangkan ExamWatch memiliki kebutuhan MAC paling rendah. Baseline selalu memprediksi kelas 0 memperoleh accuracy test 73,06%, sehingga accuracy perlu dibaca bersama Macro F1 dan event recall.
+
+### Contoh hasil kompresi classification
+
+Berikut hasil ExamWatch CNN pada test dari `compression_comparison.csv` dalam direktori evaluasi run yang sama.
+
+| Varian | Accuracy sebelum (%) | Accuracy sesudah (%) | Ukuran sebelum (MiB) | Ukuran sesudah (MiB) | Latency sebelum (ms) | Latency sesudah (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| FP16 (GPU) | 64,81 | 64,82 | 1,841 | 1,049 | 1,796 | 2,119 |
+| INT8 (ONNX CPU) | 64,81 | 64,52 | 1,544 | 0,562 | 1,088 | 2,793 |
+| Compact student (GPU) | 64,81 | 68,54 | 1,841 | 0,705 | 1,796 | 1,810 |
+
+FP32 acuan mengikuti format dan runtime masing-masing varian. Latency classification mengukur inferensi model batch 1 pada host Kaggle. Compact student mengurangi parameter ExamWatch menjadi 106.998 dan MACs menjadi 16,35 juta. Model yang lebih kecil tidak selalu lebih cepat pada perangkat yang digunakan.
+
+### Status object detection
+
+Notebook detection menyediakan evaluasi COCO dan OEP, classification report lengkap, gambar bounding box berlabel confidence, serta tabel perbandingan sebelum/sesudah kompresi. Hasil lengkap YOLO11n dan FCOS setelah perbaikan terbaru belum tersedia untuk dicantumkan di sini. Karena OEP tidak memiliki anotasi bounding box, mAP COCO tidak boleh dianggap sebagai mAP pada video OEP.
+
+## 5. Cara menjalankan
+
+### EDA lokal
+
+Siapkan FFmpeg dan FFprobe di PATH serta library notebook:
 
 ```bash
-python -m unittest discover -s tests
+python -m pip install -r requirements.txt
+python -m pip install pandas
 ```
 
-Tes memuat sel `definitions` langsung dari notebook dan berjalan di CPU dengan data sintetis. Cakupannya:
+Letakkan 24 folder `subject1` sampai `subject24` di `dataset/`. Buka `examwatch_lite_eda.ipynb` dari root proyek dan jalankan seluruh sel. Output ekstraksi menggunakan `output/dual_view_eda/`.
 
-- label, kode, dan batas interval;
-- split per peserta;
-- metrik, smoothing, dan event;
-- ukuran model;
-- bukti bahwa model utama tidak pernah memakai bobot pralatih;
-- tabel dan grafik EDA pada manifest sintetis, termasuk bukti bahwa frame test tidak dibaca;
-- training, evaluasi, resume yang identik, dan perbandingan;
-- ekstraksi FFmpeg sungguhan. Tes ini dilewati jika FFmpeg tidak terpasang.
+### Training di Kaggle
+
+1. Impor `examwatch_lite.ipynb` untuk classification atau `examwatch_lite_detection.ipynb` untuk detection.
+2. Tambahkan `raajanwankhade/oep-dataset` melalui **Add Input**.
+3. Aktifkan GPU Accelerator dan internet untuk dependency. Notebook detection mencari COCO yang terpasang atau mengunduh anotasi resmi serta gambar subset yang diperlukan secara otomatis.
+4. Pilih **Save Version > Save & Run All**. Training, validation, testing, penyimpanan dan kompresi dipanggil berurutan tanpa sakelar penonaktifan tahap.
+
+Kedua notebook training dapat dijalankan secara terpisah. Detection tidak membutuhkan output classification maupun anotasi manual CVAT. Jika output detection dari run sebelumnya tersedia sebagai input, YOLO yang sudah selesai dapat digunakan kembali setelah pemeriksaan kompatibilitas data dan checkpoint; evaluasi dijalankan ulang.
+
+### Struktur output
+
+Classification (`/kaggle/working/output/`):
+
+```text
+output/
+├── frames/subject1/webcam/
+├── frames/subject1/wearcam/
+├── features/
+├── data/
+├── models/
+├── compression/
+└── evaluation/
+    ├── model_comparison.csv
+    ├── ablation.csv
+    └── compression_comparison.csv
+```
+
+Detection (`/kaggle/working/detection_output/`):
+
+```text
+detection_output/
+├── coco/
+├── frames/subject1/webcam/
+├── frames/subject1/wearcam/
+├── manifest.csv
+├── coco_split.csv
+├── yolo11n/
+│   ├── fp32/
+│   ├── fp16_storage/
+│   └── int8_storage/
+├── fcos/
+│   ├── fp32/
+│   ├── fp16_storage/
+│   └── int8_storage/
+├── detector_comparison.csv
+├── detection_compression.csv
+└── compression_before_after.csv
+```
+
+Setiap pipeline detection menyimpan metrik validation/test, prediksi perilaku, hasil deteksi objek, contoh bounding box, dan artefak model. `oep_detections.jsonl` berisi koordinat, label dan confidence objek pada kedua kamera. `pipeline.pt` menyimpan detector serta MLP; `compressed.pt` menyimpan versi terkompresi.
+
+## 6. Eksperimen terdahulu dan batasan
+
+Eksperimen biner webcam-only versi 1 sampai 6 tetap terdokumentasi di [archive/results](archive/results/README.md). Notebook `examwatch-lite-kaggle.ipynb`, `review_video.py` dan demo [Streamlit](streamlit/README.md) berasal dari pipeline biner terdahulu. Model dan protokol tersebut berbeda dari eksperimen dual-view enam kelas saat ini.
+
+Kategori objek COCO hanya memberikan sebagian informasi yang diperlukan untuk mengenali perilaku OEP. Percakapan dan penggunaan internet tidak selalu dapat dibedakan dari gambar. Pengujian deployment pada perangkat embedded fisik belum dilakukan; hasil latency saat ini berasal dari host Kaggle. Simpan dataset, frame wajah peserta dan hasil eksperimen sensitif secara privat sesuai izin sumber data.
