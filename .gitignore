@@ -18,3 +18,4 @@ last.pt
 !streamlit/assets/model/examwatch_cnn/examwatch_fp32.ts
 *.pdf
 /output/dual_view_eda/frames_1fps_320_q3/
+/graphify-out/
