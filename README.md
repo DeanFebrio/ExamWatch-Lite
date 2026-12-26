@@ -6,9 +6,31 @@ ExamWatch-Lite merupakan proyek deteksi dan klasifikasi indikasi kecurangan ujia
 
 Seluruh arsitektur utama dalam eksperimen dual-view dilatih dari bobot acak (*non-pretrained*). Eksperimen kompresi mengukur perubahan akurasi, F1-score, ukuran model dan latensi untuk menilai kelayakan deployment pada perangkat dengan sumber daya terbatas. Prediksi digunakan sebagai indikasi perilaku untuk ditinjau manusia.
 
-## Ringkasan hasil terbaru
+## Hasil terbaru (tahap 4)
 
-Kedua notebook optimasi di Kaggle telah menyelesaikan training, validation, test, perbandingan model dan kompresi. Hasil berikut menggunakan split peserta OEP yang sama; Macro F1 validation menghitung lima kelas dengan support, sedangkan test menghitung enam kelas.
+Kedua metode memakai data, pembagian peserta, dan metrik yang sama. Keduanya dilatih dari bobot acak dalam dua tahap: belajar mengenali objek dari COCO, lalu belajar enam perilaku dari OEP. Setiap prediksi memakai satu gambar webcam dan satu gambar wearcam.
+
+| Data test | CNN dual-view | YOLO26n + MLP |
+|---|---:|---:|
+| Accuracy (rata-rata 3 seed) | **71,78% ± 1,50** | 61,30% ± 1,27 |
+| Macro F1 (rata-rata 3 seed) | **0,3949 ± 0,0194** | 0,2908 ± 0,0179 |
+| Event recall (rata-rata 3 seed) | 0,6233 | **0,7209** |
+| Event recall, mode peringatan (rata-rata 3 seed) | 0,7778 | **0,8320** |
+| Alarm palsu, mode peringatan (menit per jam) | **13,16** | 16,05 |
+| ROC-AUC mencontek atau tidak (gabungan 3 seed) | **0,776** | 0,661 |
+| mAP@50 pada COCO | 0,2220 | **0,3684** |
+| Ukuran FP32 / INT8 (MiB) | **7,67 / 1,96** | 9,67 / 2,80 |
+| Latency GPU FP32 (ms per pasang gambar) | **7,9** | 15,5 |
+
+- CNN lebih baik untuk mengenali perilaku, sedangkan YOLO26n lebih baik untuk menentukan lokasi objek.
+- Accuracy CNN masih sedikit di bawah baseline 73,06%, yaitu model yang selalu menjawab kelas 0. Baseline tersebut tidak menangkap satu pun kejadian mencontek.
+- Ambang mode peringatan dipilih agar menangkap 80% kejadian pada validation. Pada test, CNN sedikit di bawah target tersebut.
+- Kode 5 (ponsel) belum pernah ditebak dengan benar oleh gabungan 3 seed dari kedua metode. Kode ini tidak ada pada validation dan hanya muncul 25 detik pada test.
+- mAP@50 diukur pada foto COCO, bukan ruang ujian. Subset COCO dan alat hitungnya berbeda dari tahap 2, sehingga nilainya tidak dapat dibandingkan langsung dengan tabel di bawah.
+
+## Ringkasan hasil tahap 2
+
+Bagian ini dan bagian 3 sampai 7 menjelaskan eksperimen sebelumnya (tahap 1 dan 2). Macro F1 validation menghitung lima kelas dengan support, sedangkan test menghitung enam kelas.
 
 | Pencapaian | Hasil |
 |---|---|
@@ -26,23 +48,29 @@ Model classification FP32 RGB + Sobel menjadi acuan kualitas sebelum kompresi. F
 | Notebook | Isi |
 |---|---|
 | [`examwatch_lite_eda.ipynb`](examwatch_lite_eda.ipynb) | Eksplorasi dataset OEP, distribusi enam kelas, durasi, sinkronisasi kamera, kecerahan, perubahan intensitas, dan contoh media. |
-| [`examwatch_lite.ipynb`](examwatch_lite.ipynb) | Tahap 3: CNN dual-view dengan dua output (classification enam kelas dan bounding box), tiga seed, evaluasi dan kompresi. Belum dijalankan di Kaggle. |
+| [`examwatch_lite.ipynb`](examwatch_lite.ipynb) | Kode CNN terbaru: CNN dual-view dengan dua output (enam perilaku dan bounding box), tiga seed, evaluasi, dan kompresi. |
 | [`examwatch-lite-kaggle.ipynb`](examwatch-lite-kaggle.ipynb) | Classification tahap 1: empat arsitektur, ablation ExamWatch CNN dan kompresi seluruh arsitektur. |
 | [`examwatch-lite-kaggle-2.ipynb`](examwatch-lite-kaggle-2.ipynb) | Classification tahap 2: optimasi Standard CNN, pemilihan konfigurasi dan kompresi model terpilih. Sudah dijalankan. |
-| [`examwatch_lite_detection.ipynb`](examwatch_lite_detection.ipynb) | Tahap 3: YOLO11n yang dilatih pada box OEP, ditambah MLP perilaku, dengan metrik dan tabel hasil yang sama seperti CNN. Belum dijalankan di Kaggle. |
+| [`examwatch_lite_detection.ipynb`](examwatch_lite_detection.ipynb) | Kode YOLO terbaru: YOLO26n dan MLP perilaku, dengan data, metrik, dan tabel hasil yang sama seperti CNN. |
 | [`examwatch-lite-detection-kaggle.ipynb`](examwatch-lite-detection-kaggle.ipynb) | Detection tahap 1: baseline YOLO11n dan FCOS (FCOS belum berhasil belajar), beserta kompresinya. |
 | [`examwatch-lite-detection-kaggle-2.ipynb`](examwatch-lite-detection-kaggle-2.ipynb) | Detection tahap 2: perluasan COCO, peningkatan resolusi, diagnosis FCOS, uji confidence dan kompresi. Sudah dijalankan. |
+| [`examwatch-lite-kaggle-3.ipynb`](examwatch-lite-kaggle-3.ipynb) | Classification tahap 3: CNN dua output dengan tiga cara training. Bounding box belum berhasil belajar. |
+| [`examwatch-lite-detection-kaggle-3.ipynb`](examwatch-lite-detection-kaggle-3.ipynb) | Detection tahap 3: YOLO26n dari bobot acak dan MLP perilaku. |
+| [`examwatch-lite-kaggle-4.ipynb`](examwatch-lite-kaggle-4.ipynb) | Classification tahap 4: CNN belajar dari COCO, lalu OEP. Bounding box ditebak per sel. |
+| [`examwatch-lite-detection-kaggle-4.ipynb`](examwatch-lite-detection-kaggle-4.ipynb) | Detection tahap 4: YOLO26n dan MLP dengan data dan metrik yang sama seperti CNN tahap 4. |
 
-Seluruh angka dalam README ini berasal dari tahap 1 dan 2. Tahap 3 memerlukan anotasi box OEP yang dibuat dengan [`anotasi_box.py`](anotasi_box.py); lihat bagian 8.
+Angka pada bagian Hasil terbaru berasal dari tahap 4.
 
 ### Sumber hasil Kaggle
 
-| Eksperimen | Notebook publik | Artefak hasil | Versi Kaggle yang diperiksa | Waktu eksekusi notebook |
+| Eksperimen | Notebook | Artefak hasil | Versi Kaggle yang diperiksa | Waktu eksekusi notebook |
 |---|---|---|---|---|
+| Classification tahap 4 | [ExamWatch-Lite](https://www.kaggle.com/code/deanfebrio/examwatch-lite) (privat) | `hasil_cnn.zip` | 35 | - |
+| Detection tahap 4 | [ExamWatch-Lite-Detection](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection) (privat) | `hasil_yolo.zip` | 9 | - |
 | Classification tahap 2 | [ExamWatch-Lite](https://www.kaggle.com/code/deanfebrio/examwatch-lite) | [Output](https://www.kaggle.com/code/deanfebrio/examwatch-lite/output) | 30 (`385140489`) | 51 menit 50 detik |
 | Detection tahap 2 | [ExamWatch-Lite-Detection](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection) | [Output](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection/output) | 4 (`385405780`) | 5 jam 19 menit 15 detik |
 
-Versi dan durasi di atas berasal dari halaman Kaggle yang diperiksa pada 20 Desember 2026. Istilah tahap 1 dan tahap 2 dalam README merujuk pada empat notebook hasil eksekusi yang disimpan dalam repositori, bukan nomor versi otomatis Kaggle. Angka classification juga dapat diperiksa di salinan lokal `kaggle results/classification_1/` dan `kaggle results/classification_2/`. Untuk detection tahap 2, gunakan output sel notebook dan CSV di Kaggle karena unduhan lokal `kaggle results/detection_2/` belum lengkap.
+Versi dan durasi tahap 2 berasal dari halaman Kaggle yang diperiksa pada 20 Desember 2026. Istilah tahap 1 dan tahap 2 dalam README merujuk pada empat notebook hasil eksekusi yang disimpan dalam repositori, bukan nomor versi otomatis Kaggle. Angka classification juga dapat diperiksa di salinan lokal `kaggle results/classification_1/` dan `kaggle results/classification_2/`. Untuk detection tahap 2, gunakan output sel notebook dan CSV di Kaggle karena unduhan lokal `kaggle results/detection_2/` belum lengkap.
 
 ### Daftar isi
 
@@ -831,24 +859,11 @@ python -m pip install pandas
 
 Letakkan 24 folder `subject1` sampai `subject24` di `dataset/`. Buka `examwatch_lite_eda.ipynb` dari root proyek dan jalankan seluruh sel. Output ekstraksi menggunakan `output/dual_view_eda/`.
 
-### Anotasi bounding box OEP
-
-Kedua notebook tahap 3 membaca satu file box yang sama. Anotasi mencakup 2.292 pasangan frame (1.287 train, 385 validation, 620 test):
-
-```bash
-python anotasi_box.py --siapkan
-python anotasi_box.py
-```
-
-Perintah pertama mengekstrak frame ke `data/anotasi_box/`. Perintah kedua membuka alat anotasi di `http://localhost:8600`; hasilnya tersimpan di `anotasi/oep_boxes.csv` setiap kali menekan Enter, sehingga pekerjaan dapat dilanjutkan kapan saja. Beri box pada semua ponsel, buku/catatan dan orang lain yang terlihat. Frame memuat wajah peserta, jadi jangan diunggah ke tempat publik.
-
 ### Training di Kaggle
 
 1. Impor `examwatch_lite.ipynb` untuk CNN atau `examwatch_lite_detection.ipynb` untuk YOLO.
-2. Tambahkan `raajanwankhade/oep-dataset` melalui **Add Input**.
-3. Unggah `oep_boxes.csv` sebagai dataset Kaggle privat dan tambahkan ke kedua notebook.
-4. Khusus YOLO, tambahkan output detection tahap 2 yang berisi `yolo11n/fp32/best.pt` dan `config.json`. Jika tidak ada, notebook mengunduh subset COCO dan melatih bobot awalnya sendiri, sehingga waktu training lebih lama.
-5. Aktifkan GPU Accelerator dan internet, lalu pilih **Save Version > Save & Run All**.
+2. Tambahkan `raajanwankhade/oep-dataset` dan `awsaf49/coco-2017-dataset` melalui **Add Input**. OEP tidak memerlukan anotasi bounding box.
+3. Aktifkan GPU Accelerator dan internet, lalu pilih **Save Version > Save & Run All**.
 
 Kedua notebook dapat dijalankan secara terpisah. Hasil akhirnya, `hasil_cnn.csv` dan `hasil_yolo.csv`, memakai kolom yang sama sehingga dapat langsung digabung.
 
@@ -860,8 +875,8 @@ Selain melalui tab Output pada tautan di bagian 1, artefak dapat diunduh menggun
 
 ```bash
 python -m pip install kaggle
-kaggle kernels output deanfebrio/examwatch-lite -p "kaggle results/classification_2"
-kaggle kernels output deanfebrio/examwatch-lite-detection -p "kaggle results/detection_2"
+kaggle kernels output deanfebrio/examwatch-lite -p "kaggle results/classification_4"
+kaggle kernels output deanfebrio/examwatch-lite-detection -p "kaggle results/detection_4"
 ```
 
 Perintah tersebut mengunduh output versi terbaru pada saat dijalankan. Gunakan notebook dan versi Kaggle yang tercatat di bagian 1 untuk merujuk angka dalam README ini. Direktori `kaggle results/` bersifat lokal dan diabaikan Git; unduhan hasil dapat berukuran besar karena mencakup frame video dan artefak training. Periksa kelengkapan file yang dibutuhkan sebelum menggunakannya untuk inferensi atau analisis.
@@ -1029,7 +1044,7 @@ Script [`review_video.py`](review_video.py) dan [demo Streamlit](streamlit/READM
 
 - Distribusi kelas tidak seimbang. Kelas ponsel tidak muncul pada validation dan hanya memiliki 25 timestamp test dari satu peserta; semua model utama yang dibahas belum mengenali kelas ini secara memadai.
 - Makna kode 6 belum diverifikasi. Label 0 berarti di luar interval anotasi, sehingga tidak menjamin peserta bebas kecurangan. Overlap tidak dievaluasi sebagai multilabel; model saat ini mengeluarkan satu kelas per timestamp.
-- Ada 24 peserta dengan jumlah kelas dan pola perilaku berbeda. Internet dan ponsel hanya muncul pada kelompok aktor dalam EDA, sedangkan percakapan didominasi peserta ujian nyata. Ablation dijalankan dengan seed 42; belum ada estimasi variasi antar seed atau confidence interval.
+- Ada 24 peserta dengan jumlah kelas dan pola perilaku berbeda. Internet dan ponsel hanya muncul pada kelompok aktor dalam EDA, sedangkan percakapan didominasi peserta ujian nyata. Ablation tahap 1 dan 2 dijalankan dengan seed 42. Hasil tahap 4 memakai tiga seed, tetapi belum memiliki confidence interval.
 - Split peserta konsisten dengan eksperimen terdahulu dan digunakan berulang untuk pelaporan. Test telah dilihat pada beberapa tahap penelitian, sehingga generalisasi akhir perlu dikonfirmasi dengan peserta baru yang belum pernah digunakan untuk pengembangan.
 - COCO menyediakan anotasi objek, sedangkan OEP menyediakan anotasi interval perilaku. Domain gambar COCO berbeda dari webcam/wearcam. Tidak ada bounding box ground truth OEP untuk mengukur mAP di ruang ujian; `tv` hanya proxy visual objek layar. Percakapan juga tidak selalu tampak jelas pada frame yang diambil dengan 1 FPS, dan audio belum digunakan.
 - Kualitas bounding box dan kualitas perilaku berbeda. FCOS menghasilkan mAP lebih tinggi tetapi precision rendah pada confidence 0,25 serta false positive OEP lebih tinggi. Deteksi buku dan ponsel belum otomatis membuktikan terjadinya kecurangan.
@@ -1044,10 +1059,13 @@ Script [`review_video.py`](review_video.py) dan [demo Streamlit](streamlit/READM
 - [x] Eksperimen YOLO11n dan FCOS tahap 1, diagnosis kegagalan FCOS, optimalisasi kedua detector dan uji confidence MLP tahap 2.
 - [x] Evaluasi bounding box COCO, klasifikasi perilaku OEP, kompresi serta perbandingan hasil sebelum dan sesudah.
 - [x] Ringkasan hasil dan trade-off enam arsitektur utama berdasarkan eksperimen yang telah dijalankan.
-- [ ] Pengujian beberapa seed atau peserta eksternal untuk menilai stabilitas generalisasi, terutama kelas minoritas.
+- [x] CNN dua output dan YOLO26n tahap 4 dengan tiga seed, data yang sama, dan metrik yang sama.
+- [ ] Pengujian pada peserta eksternal untuk menilai generalisasi, terutama kelas minoritas.
 - [ ] Benchmark end-to-end dan pemilihan model final terkait perangkat deployment.
 - [ ] Integrasi demo dual-view classification/detection dengan visualisasi prediksi dan hasil kompresi.
 
 ### Kesimpulan
 
-Eksperimen saat ini menunjukkan bahwa Standard Dual-View CNN memiliki kualitas classification yang kompetitif dengan ukuran relatif kecil. RGB + Sobel terpilih pada validation; kompresi FP16 mempertahankan performanya, INT8 memberi ukuran paling kecil, dan compact student menawarkan pengurangan komputasi besar dengan penurunan kualitas multiclass pada test. Untuk pendekatan berbasis objek, perbaikan tahap 2 berhasil membuat FCOS belajar dan meningkatkan mAP kedua detector. YOLO11n + MLP menjadi pipeline detection terpilih dengan Macro F1 perilaku validation 0,4157, serta menyediakan bounding box untuk membantu tinjauan visual. Kualitas kelas minoritas, jumlah false positive dan pengujian pada perangkat embedded tetap menjadi pertimbangan utama sebelum menetapkan model deployment final.
+CNN dual-view dipilih untuk mengenali perilaku mencontek. Dibanding YOLO26n + MLP, accuracy, Macro F1, dan ROC-AUC-nya lebih tinggi, alarm palsunya lebih sedikit, dan modelnya lebih kecil serta lebih cepat di GPU. YOLO26n lebih unggul untuk bounding box dan menangkap lebih banyak kejadian, tetapi dengan alarm palsu yang lebih banyak.
+
+Kedua metode masih menghasilkan sekitar 13 sampai 16 menit alarm palsu per jam. Karena itu, sistem hanya memberi tanda agar pengawas melihat gambar dan meminta klarifikasi peserta, bukan memutuskan kecurangan secara otomatis.
