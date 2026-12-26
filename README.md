@@ -26,12 +26,14 @@ Model classification FP32 RGB + Sobel menjadi acuan kualitas sebelum kompresi. F
 | Notebook | Isi |
 |---|---|
 | [`examwatch_lite_eda.ipynb`](examwatch_lite_eda.ipynb) | Eksplorasi dataset OEP, distribusi enam kelas, durasi, sinkronisasi kamera, kecerahan, perubahan intensitas, dan contoh media. |
-| [`examwatch_lite.ipynb`](examwatch_lite.ipynb) | Optimasi Standard Dual-View CNN melalui ablation fitur, mirroring, class balancing, evaluasi dan kompresi model terpilih. |
+| [`examwatch_lite.ipynb`](examwatch_lite.ipynb) | Tahap 3: CNN dual-view dengan dua output (classification enam kelas dan bounding box), tiga seed, evaluasi dan kompresi. Belum dijalankan di Kaggle. |
 | [`examwatch-lite-kaggle.ipynb`](examwatch-lite-kaggle.ipynb) | Classification tahap 1: empat arsitektur, ablation ExamWatch CNN dan kompresi seluruh arsitektur. |
 | [`examwatch-lite-kaggle-2.ipynb`](examwatch-lite-kaggle-2.ipynb) | Classification tahap 2: optimasi Standard CNN, pemilihan konfigurasi dan kompresi model terpilih. Sudah dijalankan. |
-| [`examwatch_lite_detection.ipynb`](examwatch_lite_detection.ipynb) | YOLO11n dan FCOS dari nol, bounding box, klasifikasi perilaku berbasis fitur objek, evaluasi dan kompresi. |
+| [`examwatch_lite_detection.ipynb`](examwatch_lite_detection.ipynb) | Tahap 3: YOLO11n yang dilatih pada box OEP, ditambah MLP perilaku, dengan metrik dan tabel hasil yang sama seperti CNN. Belum dijalankan di Kaggle. |
 | [`examwatch-lite-detection-kaggle.ipynb`](examwatch-lite-detection-kaggle.ipynb) | Detection tahap 1: baseline YOLO11n dan FCOS (FCOS belum berhasil belajar), beserta kompresinya. |
 | [`examwatch-lite-detection-kaggle-2.ipynb`](examwatch-lite-detection-kaggle-2.ipynb) | Detection tahap 2: perluasan COCO, peningkatan resolusi, diagnosis FCOS, uji confidence dan kompresi. Sudah dijalankan. |
+
+Seluruh angka dalam README ini berasal dari tahap 1 dan 2. Tahap 3 memerlukan anotasi box OEP yang dibuat dengan [`anotasi_box.py`](anotasi_box.py); lihat bagian 8.
 
 ### Sumber hasil Kaggle
 
@@ -829,16 +831,28 @@ python -m pip install pandas
 
 Letakkan 24 folder `subject1` sampai `subject24` di `dataset/`. Buka `examwatch_lite_eda.ipynb` dari root proyek dan jalankan seluruh sel. Output ekstraksi menggunakan `output/dual_view_eda/`.
 
+### Anotasi bounding box OEP
+
+Kedua notebook tahap 3 membaca satu file box yang sama. Anotasi mencakup 2.292 pasangan frame (1.287 train, 385 validation, 620 test):
+
+```bash
+python anotasi_box.py --siapkan
+python anotasi_box.py
+```
+
+Perintah pertama mengekstrak frame ke `data/anotasi_box/`. Perintah kedua membuka alat anotasi di `http://localhost:8600`; hasilnya tersimpan di `anotasi/oep_boxes.csv` setiap kali menekan Enter, sehingga pekerjaan dapat dilanjutkan kapan saja. Beri box pada semua ponsel, buku/catatan dan orang lain yang terlihat. Frame memuat wajah peserta, jadi jangan diunggah ke tempat publik.
+
 ### Training di Kaggle
 
-1. Impor `examwatch_lite.ipynb` untuk classification atau `examwatch_lite_detection.ipynb` untuk detection.
+1. Impor `examwatch_lite.ipynb` untuk CNN atau `examwatch_lite_detection.ipynb` untuk YOLO.
 2. Tambahkan `raajanwankhade/oep-dataset` melalui **Add Input**.
-3. Aktifkan GPU Accelerator dan internet untuk dependency. Notebook detection mencari COCO yang terpasang atau mengunduh anotasi resmi serta gambar subset yang diperlukan secara otomatis.
-4. Pilih **Save Version > Save & Run All**. Training, validation, testing, penyimpanan dan kompresi dipanggil berurutan tanpa sakelar penonaktifan tahap.
+3. Unggah `oep_boxes.csv` sebagai dataset Kaggle privat dan tambahkan ke kedua notebook.
+4. Khusus YOLO, tambahkan output detection tahap 2 yang berisi `yolo11n/fp32/best.pt` dan `config.json`. Jika tidak ada, notebook mengunduh subset COCO dan melatih bobot awalnya sendiri, sehingga waktu training lebih lama.
+5. Aktifkan GPU Accelerator dan internet, lalu pilih **Save Version > Save & Run All**.
 
-Kedua notebook training dapat dijalankan secara terpisah. Untuk menghemat waktu optimasi classification, tambahkan folder `output/` dari eksperimen empat model sebagai input Kaggle (terutama `data/manifest.csv`, `data/videos.csv`, `evaluation/model_comparison.csv`, dan `compression/model1_standard_cnn/{config.json,fp32.ts}`). Baseline Standard CNN digunakan kembali setelah pemeriksaan data, konfigurasi, dan reproduksi metrik validation; jika tidak kompatibel atau tidak ditemukan, baseline dilatih dari nol. Detection tidak membutuhkan output classification maupun anotasi manual CVAT. Checkpoint detector selesai dapat dipakai kembali jika konfigurasi, hash data dan validation mAP cocok; `last.pt` yang kompatibel melanjutkan training detector dari epoch berikutnya. Checkpoint 320 × 240 lama hanya menjadi pembanding historis.
+Kedua notebook dapat dijalankan secara terpisah. Hasil akhirnya, `hasil_cnn.csv` dan `hasil_yolo.csv`, memakai kolom yang sama sehingga dapat langsung digabung.
 
-Untuk mereproduksi eksperimen tahap 1, gunakan notebook hasil eksekusi tanpa suffix `-2` pada bagian 1. Untuk tahap 2, notebook sumber dengan underscore (`examwatch_lite.ipynb` dan `examwatch_lite_detection.ipynb`) memuat prosedur optimasi yang sama dengan salinan Kaggle terbaru. Kedua notebook hasil eksekusi `-2.ipynb` menyertakan output sel, sehingga tabel dan visualisasi dapat ditinjau tanpa melatih ulang model.
+Untuk meninjau eksperimen tahap 1, gunakan notebook hasil eksekusi tanpa suffix `-2` pada bagian 1. Untuk tahap 2, gunakan kedua notebook `-2.ipynb`, yang menyertakan output sel.
 
 ### Mengunduh hasil Kaggle
 

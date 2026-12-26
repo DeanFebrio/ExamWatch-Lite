@@ -6,14 +6,17 @@ import altair as alt
 import streamlit as st
 
 from pipeline import (
-    ARCHIVE, EXAMPLES, MODELS, ROOT, VALIDATION_SUBJECTS, archive_metrics, archive_predictions, codes_at,
-    count_flags, example_pair, infer, intervals, read_annotations, webcam_videos,
+    ARCHIVE, CLASS_CLIPS, EXAMPLES, LABEL_NAMES, MODELS, ROOT, SPLITS, VALIDATION_SUBJECTS, archive_metrics,
+    archive_predictions, class_clip, codes_at, count_flags, eda_runs, example_pair, infer, intervals, label_seconds,
+    read_annotations, webcam_videos,
 )
 
 
 MODEL_NAMES = list(MODELS.values())
 # The gray reference and two model colors distinguish tracks and stay consistent in both charts.
 COLORS = ['#777b82', '#367fc0', '#b96632']
+# Warna kelas sama dengan notebook EDA.
+LABEL_COLORS = ['#a6adb5', '#0072b2', '#b94700', '#007b59', '#cc79a7', '#e69f00', '#333333']
 ARCHIVE_ERRORS = (OSError, ValueError, KeyError, TypeError)
 COUNT_COLUMNS = ('Detik tertangkap', 'Detik terlewat', 'Detik ditandai di luar anotasi')
 
@@ -25,6 +28,76 @@ def timecode(seconds):
 
 def span(start, end):
     return f'{timecode(start)}–{timecode(end)}'
+
+
+def thousands(number):
+    return f'{number:,}'.replace(',', '.')
+
+
+def show_eda():
+    st.title('Eksplorasi Data OEP')
+    st.write('Enam kelas perilaku dari webcam dan wearcam pada 1 FPS, sesuai notebook `examwatch_lite_eda.ipynb`.')
+    try:
+        runs = eda_runs()
+        totals = label_seconds(runs)
+    except ARCHIVE_ERRORS as error:
+        st.error(f'Ringkasan EDA tidak dapat dibaca. {error}')
+        return
+    everything = sum(sum(counts.values()) for counts in totals.values())
+    overlap = sum(counts['overlap'] for counts in totals.values())
+    figures = {'Peserta': len({row['subject'] for row in runs}), 'Pasangan frame': everything,
+               'Sampel eksklusif': everything - overlap, 'Detik overlap': overlap}
+    for col, (name, value) in zip(st.columns(4), figures.items(), strict=True):
+        col.metric(name, thousands(value))
+
+    split = st.radio('Split', ['semua', *SPLITS], horizontal=True)
+    chosen = SPLITS if split == 'semua' else (split,)
+    color = alt.Color('Kelas:N', scale=alt.Scale(domain=list(LABEL_NAMES.values()), range=LABEL_COLORS))
+
+    st.header(f'Distribusi kelas · {split}')
+    counts = {code: sum(totals[name][code] for name in chosen) for code in LABEL_NAMES}
+    bars = alt.Chart(alt.Data(values=[
+        {'Kelas': name, 'Detik': counts[code],
+         'Label': f'{thousands(counts[code])} (' + f'{counts[code] / sum(counts.values()):.1%})'.replace('.', ',')}
+        for code, name in LABEL_NAMES.items()
+    ])).encode(
+        x=alt.X('Detik:Q', title='Detik', scale=alt.Scale(domain=[0, max(counts.values()) * 1.15], nice=False),
+                axis=alt.Axis(tickCount=5, labelExpr="replace(format(datum.value, ','), ',', '.')")),
+        y=alt.Y('Kelas:N', title=None, sort=None, axis=alt.Axis(labelLimit=220, labelFontSize=13)),
+        tooltip=['Kelas:N', 'Label:N'],
+    )
+    st.altair_chart((bars.mark_bar(size=20).encode(color=color.legend(None))
+                     + bars.mark_text(align='left', dx=5, color='#777b82', fontSize=12).encode(text='Label:N')).properties(height=280))
+    st.dataframe([{'Kelas': name, **{part: totals[part][code] for part in SPLITS},
+                   'Total': sum(totals[part][code] for part in SPLITS)} for code, name in LABEL_NAMES.items()], hide_index=True)
+    st.caption('Tabel selalu memuat ketiga split. Overlap berarti lebih dari satu kode aktif pada detik yang sama. '
+               'Kode 5 tidak tersedia pada validation.')
+
+    st.header(f'Garis waktu anotasi · {split}')
+    records = [{'Peserta': f"S{row['subject']}", 'Split': row['split'], 'Awal': row['start'], 'Akhir': row['end'],
+                'Kelas': LABEL_NAMES[row['label']], 'Kode': row['codes'], 'Waktu': span(row['start'], row['end'])}
+               for row in runs if row['split'] in chosen]
+    subjects = list(dict.fromkeys(row['Peserta'] for row in records))
+    longest = max(row['Akhir'] for row in records)
+    st.altair_chart(alt.Chart(alt.Data(values=records)).mark_bar(size=16).encode(
+        x=alt.X('Awal:Q', title='Waktu video (mm:ss)', scale=alt.Scale(domain=[0, longest], nice=False),
+                axis=alt.Axis(values=list(range(0, longest, 180)),
+                              labelExpr="format(floor(datum.value / 60), '02d') + ':' + format(datum.value % 60, '02d')")),
+        x2='Akhir:Q',
+        y=alt.Y('Peserta:N', title=None, sort=subjects),
+        color=color.legend(orient='top', title=None, columns=4, labelLimit=220),
+        tooltip=['Peserta:N', 'Split:N', 'Kelas:N', 'Kode:N', 'Waktu:N'],
+    ).properties(height=150 + 24 * len(subjects)))
+
+    st.header('Contoh cuplikan enam kelas')
+    code = st.selectbox('Kelas', list(CLASS_CLIPS), format_func=lambda key: f'{key}: {LABEL_NAMES[key]}')
+    subject, start, end = CLASS_CLIPS[code]
+    if class_clip(code).is_file():
+        st.html('<style>main video { aspect-ratio: 8 / 3; }</style>')
+        st.video(str(class_clip(code)), width=640, muted=True)
+        st.caption(f'Webcam di kiri, wearcam di kanan · subject{subject} (train) · {span(start, end)}')
+    else:
+        st.info('Cuplikan kelas ini belum tersedia di `streamlit/assets/eda/`.')
 
 
 def show_summary():
@@ -230,6 +303,7 @@ def main():
     st.sidebar.caption('Arsip validasi · Dataset MSU OEP')
     page = st.navigation([
         st.Page(show_comparison, title='Perbandingan per Peserta', default=True),
+        st.Page(show_eda, title='Eksplorasi Data OEP'),
         st.Page(show_summary, title='Ringkasan Validasi'),
         st.Page(show_examples, title='Contoh Cuplikan OEP'),
         st.Page(show_demo, title='Demo Inferensi'),

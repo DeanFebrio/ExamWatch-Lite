@@ -22,6 +22,12 @@ EXAMPLES = {
     'subject12': ((6, 14, 13), (14, 23, 18)),
     'subject6': ((336, 344, 340), (312, 321, 316)),
 }
+SPLITS = ('train', 'validation', 'test')
+# Nama kelas dan cuplikan (peserta, awal, akhir eksklusif) mengikuti notebook EDA, bagian 1 dan 13.
+LABEL_NAMES = {'0': 'Di luar anotasi', '1': 'Buku / catatan', '2': 'Percakapan', '3': 'Internet',
+               '5': 'Ponsel / perangkat lain', '6': 'Kode 6 (belum terverifikasi)', 'overlap': 'Overlap'}
+CLASS_CLIPS = {'0': (22, 501, 509), '1': (3, 365, 373), '2': (13, 991, 999),
+               '3': (8, 403, 411), '5': (9, 494, 502), '6': (7, 308, 316)}
 
 
 def read_json(path):
@@ -98,6 +104,26 @@ def read_annotations(path):
 
 def codes_at(annotations, second):
     return sorted({code for start, end, code in annotations if start <= second < end})
+
+
+def eda_runs():
+    # Rentang detik berurutan dengan kode aktif yang sama, diringkas dari paired_manifest.csv notebook EDA.
+    with (ASSETS / 'eda' / 'label_runs.csv').open(newline='', encoding='utf-8') as source:
+        return [{'subject': int(row['subject']), 'split': row['split'], 'start': int(row['start']), 'end': int(row['end']),
+                 'codes': row['codes'], 'label': 'overlap' if '+' in row['codes'] else row['codes']}
+                for row in csv.DictReader(source)]
+
+
+def label_seconds(runs):
+    totals = {split: dict.fromkeys(LABEL_NAMES, 0) for split in SPLITS}
+    for row in runs:
+        totals[row['split']][row['label']] += row['end'] - row['start']
+    return totals
+
+
+def class_clip(code):
+    subject, start, end = CLASS_CLIPS[code]
+    return ASSETS / 'eda' / f'class{code}_subject{subject}_{start}-{end}.mp4'
 
 
 def ffmpeg(*args):
