@@ -19,3 +19,4 @@ last.pt
 *.pdf
 /output/dual_view_eda/frames_1fps_320_q3/
 /graphify-out/
+.claude/
