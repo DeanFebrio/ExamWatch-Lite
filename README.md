@@ -6,23 +6,42 @@ ExamWatch-Lite merupakan proyek deteksi dan klasifikasi indikasi kecurangan ujia
 
 Arsitektur utama dual-view pada tahap 1 sampai 5 dilatih dari bobot acak (*non-pretrained*). Tahap 6 memakai bobot awal ImageNet pada kedua metode. Eksperimen kompresi mengukur perubahan akurasi, F1-score, ukuran model dan latensi untuk menilai kelayakan deployment pada perangkat dengan sumber daya terbatas. Prediksi digunakan sebagai indikasi perilaku untuk ditinjau manusia.
 
-## Hasil tahap 6 (sementara)
+## Hasil terbaru (tahap 6)
 
-Tahap 6 memakai bobot awal ImageNet pada kedua metode: MobileNetV2 untuk CNN dan backbone `yolo26n-cls.pt` untuk YOLO26n. Input (288 × 384), bagian klasifikasi, augmentasi, dan cara training tahap 2 juga sama. YOLO26n sekarang ikut belajar dari gambar OEP; sebelumnya hanya classifier kecil di belakangnya yang belajar. CNN tahap 6 masih berjalan di Kaggle, sehingga hasil di bawah baru mencakup YOLO26n.
+Tahap 6 memakai bobot awal ImageNet pada kedua metode: MobileNetV2 untuk CNN dan backbone `yolo26n-cls.pt` untuk YOLO26n. Input (288 × 384), bagian klasifikasi, augmentasi, dan cara training tahap 2 juga sama. YOLO26n sekarang ikut belajar dari gambar OEP; sebelumnya hanya classifier kecil di belakangnya yang belajar.
 
-| YOLO26n pada data test (rata-rata 3 seed) | Tahap 4 | Tahap 5 | Tahap 6 |
-|---|---:|---:|---:|
-| Accuracy | 61,30% | 62,03% | **79,14% ± 0,57** |
-| Macro F1 | 0,2908 | 0,2793 | **0,5717 ± 0,0040** |
-| Event recall | 0,7209 | **0,7236** | 0,6992 |
-| Event recall, mode peringatan | 0,8320 | **0,8835** | 0,8320 |
-| Alarm palsu, mode peringatan (menit per jam) | 16,05 | 18,66 | **9,39** |
-| mAP@50 pada COCO | 0,3684 | 0,3684 | **0,4634** |
+| Data test (rata-rata 3 seed) | CNN dual-view | YOLO26n dual-view |
+|---|---:|---:|
+| Accuracy | 78,77% ± 2,13 | 79,14% ± 0,57 |
+| Macro F1 | 0,5143 ± 0,0303 | **0,5717 ± 0,0040** |
+| Event recall | 0,6531 | **0,6992** |
+| Event recall, mode peringatan | 0,7940 | **0,8320** |
+| Alarm palsu, mode peringatan (menit per jam) | 9,72 | 9,39 |
+| mAP@50 pada COCO | 0,3523 | **0,4634** |
+| Accuracy / Macro F1, gabungan 3 seed | 80,40% / 0,5355 | 79,91% / **0,6103** |
+| Jumlah parameter | 2.632.974 | 2.601.782 |
+| Ukuran FP32 / FP16 / INT8 (MiB) | 10,26 / 5,18 / 2,92 | 10,21 / 5,22 / 2,90 |
+| Macro F1 FP32 / FP16 / INT8 | 0,4826 / 0,4819 / 0,2964 | 0,5672 / 0,5680 / 0,5171 |
+| Latency GPU FP32 (ms per pasang gambar) | **13,1** | 23,2 |
 
-- Accuracy tahap 6 melewati baseline 73,06%, yaitu model yang selalu menjawab kelas 0. Gabungan 3 seed mencapai accuracy 79,91% dan Macro F1 0,6103.
-- Recall percakapan masih rendah (0,39 pada gabungan 3 seed), dan kode 5 (ponsel) hanya memiliki 25 detik pada test.
-- INT8 mengecilkan model dari 10,21 menjadi 2,90 MiB, tetapi Macro F1 turun dari 0,5672 menjadi 0,5171.
-- Bobot awal, training backbone, ukuran input, dan input classifier berubah bersamaan, sehingga pengaruh setiap perubahan belum dapat dipisahkan.
+- Accuracy kedua metode setara dan melewati baseline 73,06%, yaitu model yang selalu menjawab kelas 0.
+- YOLO26n lebih baik pada Macro F1 di ketiga seed dan pada bounding box. CNN lebih cepat di GPU.
+- INT8 merusak CNN: accuracy turun dari 76,64% menjadi 62,83%. Untuk CNN, gunakan FP16.
+- Recall percakapan masih rendah (sekitar 0,4 pada kedua metode). CNN gabungan 3 seed belum pernah menebak kode 5 (ponsel) dengan benar; kode ini hanya muncul 25 detik pada test.
+- Bobot awal, arsitektur atau training backbone, dan beberapa pengaturan lain berubah bersamaan, sehingga pengaruh setiap perubahan belum dapat dipisahkan.
+
+### Perkembangan tahap 1 sampai 6 (data test)
+
+| Tahap | Model CNN | Accuracy | Macro F1 | mAP@50 | Model YOLO | Accuracy | Macro F1 | mAP@50 |
+|---:|---|---:|---:|---:|---|---:|---:|---:|
+| 1 | Standard CNN, RGB + Sobel + Motion | 72,61% | 0,3479 | - | YOLO11n + MLP | 65,40% | 0,1923 | 0,1820 |
+| 2 | Standard CNN, RGB + Sobel | 72,96% | 0,3621 | - | YOLO11n + MLP | 65,29% | 0,3472 | 0,3170 |
+| 3 | CNN dua output (B2) | 68,37% | 0,3547 | 0,0005* | YOLO26n + MLP | 64,26% | 0,3136 | 0,3410 |
+| 4 | CNN dua output, COCO lalu OEP | 71,78% | 0,3949 | 0,2220 | YOLO26n + MLP | 61,30% | 0,2908 | 0,3684 |
+| 5 | Uji attention (tidak terpilih) | 71,98% | 0,3820 | 0,2163 | Uji attention (tidak terpilih) | 62,03% | 0,2793 | 0,3684 |
+| 6 | MobileNetV2, bobot ImageNet | **78,77%** | **0,5143** | **0,3523** | YOLO26n dual-view, bobot ImageNet | **79,14%** | **0,5717** | **0,4634** |
+
+Tahap 1 dan 2 memakai satu seed, tahap 3 sampai 6 memakai rata-rata tiga seed. Subset COCO pada tahap 1 sampai 3 berbeda dari tahap 4 sampai 6, sehingga mAP@50 kedua kelompok tidak dapat dibandingkan langsung. Tanda * berarti nilai AP@50 berasal dari pengujian kotak yang berbeda pada tahap 3.
 
 ## Hasil tahap 4
 
@@ -100,12 +119,14 @@ Model classification FP32 RGB + Sobel menjadi acuan kualitas sebelum kompresi. F
 | [`examwatch-lite-detection-kaggle-4.ipynb`](examwatch-lite-detection-kaggle-4.ipynb) | Detection tahap 4: YOLO26n dan MLP dengan data dan metrik yang sama seperti CNN tahap 4. |
 | [`examwatch-lite-kaggle-5.ipynb`](examwatch-lite-kaggle-5.ipynb) | Classification tahap 5: uji attention pada CNN. Rancangan lama tetap terpilih. |
 | [`examwatch-lite-detection-kaggle-5.ipynb`](examwatch-lite-detection-kaggle-5.ipynb) | Detection tahap 5: uji attention pada YOLO26n. Rancangan lama tetap terpilih. |
+| [`examwatch-lite-kaggle-6.ipynb`](examwatch-lite-kaggle-6.ipynb) | Classification tahap 6: CNN dua output dengan MobileNetV2 dan bobot awal ImageNet. |
 | [`examwatch-lite-detection-kaggle-6.ipynb`](examwatch-lite-detection-kaggle-6.ipynb) | Detection tahap 6: YOLO26n dual-view dengan bobot awal ImageNet, seluruh model belajar dari OEP dan COCO. |
 
 ### Sumber hasil Kaggle
 
 | Eksperimen | Notebook | Artefak hasil | Versi Kaggle yang diperiksa | Waktu eksekusi notebook |
 |---|---|---|---|---|
+| Classification tahap 6 | [ExamWatch-Lite](https://www.kaggle.com/code/deanfebrio/examwatch-lite) (privat) | `hasil_cnn.zip` | 37 | - |
 | Detection tahap 6 | [ExamWatch-Lite-Detection](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection) (privat) | `hasil_yolo.zip` | 11 | - |
 | Classification tahap 5 | [ExamWatch-Lite](https://www.kaggle.com/code/deanfebrio/examwatch-lite) (privat) | `hasil_cnn.zip` | 36 | - |
 | Detection tahap 5 | [ExamWatch-Lite-Detection](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection) (privat) | `hasil_yolo.zip` | 10 | - |
