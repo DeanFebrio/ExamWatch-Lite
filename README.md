@@ -28,25 +28,27 @@ Kedua metode memakai data, pembagian peserta, dan metrik yang sama. Keduanya dil
 - Kode 5 (ponsel) belum pernah ditebak dengan benar oleh gabungan 3 seed dari kedua metode. Kode ini tidak ada pada validation dan hanya muncul 25 detik pada test.
 - mAP@50 diukur pada foto COCO, bukan ruang ujian. Subset COCO dan alat hitungnya berbeda dari tahap 2, sehingga nilainya tidak dapat dibandingkan langsung dengan tabel di bawah.
 
-## Hasil tahap 5 (sementara)
+## Hasil tahap 5
 
-Tahap 5 menguji lapisan attention, yaitu bobot untuk bagian gambar yang penting, bersama label smoothing 0,1. Setiap notebook melatih rancangan lama dan rancangan attention dengan seed 42, memilih berdasarkan Macro F1 validation, lalu melatih rancangan terpilih dengan tiga seed. CNN tahap 5 masih berjalan di Kaggle, sehingga hasil di bawah baru mencakup YOLO26n.
+Tahap 5 menguji lapisan attention, yaitu bobot untuk bagian gambar yang penting, bersama label smoothing 0,1. Setiap notebook melatih rancangan lama dan rancangan attention dengan seed 42, memilih berdasarkan Macro F1 validation, lalu melatih rancangan terpilih dengan tiga seed.
 
-| Rancangan YOLO26n (validation, seed 42) | Accuracy | Macro F1 | Event recall, mode peringatan | Alarm palsu (menit per jam) |
+| Rancangan (validation, seed 42) | Accuracy | Macro F1 | Event recall | Alarm palsu (menit per jam) |
 |---|---:|---:|---:|---:|
-| Angka deteksi (terpilih) | 57,62% | **0,3729** | 0,8072 | 18,61 |
-| Angka deteksi + attention | **67,31%** | 0,3327 | 0,8072 | **16,32** |
+| CNN: rata-rata (terpilih) | **77,27%** | **0,5413** | 0,5181 | 6,59 |
+| CNN: attention | 76,13% | 0,4876 | **0,6386** | 6,59 |
+| YOLO26n: angka deteksi (terpilih) | 57,62% | **0,3729** | **0,6627** | 18,61 |
+| YOLO26n: angka deteksi + attention | **67,31%** | 0,3327 | 0,6506 | **16,32** |
 
-| YOLO26n pada data test (rata-rata 3 seed) | Tahap 4 | Tahap 5 |
-|---|---:|---:|
-| Accuracy | 61,30% ± 1,27 | 62,03% ± 0,61 |
-| Macro F1 | **0,2908 ± 0,0179** | 0,2793 ± 0,0057 |
-| Event recall | 0,7209 | 0,7236 |
-| Event recall, mode peringatan | 0,8320 | **0,8835** |
-| Alarm palsu, mode peringatan (menit per jam) | **16,05** | 18,66 |
-| mAP@50 pada COCO | 0,3684 | 0,3684 |
+| Data test (rata-rata 3 seed) | CNN tahap 4 | CNN tahap 5 | YOLO26n tahap 4 | YOLO26n tahap 5 |
+|---|---:|---:|---:|---:|
+| Accuracy | 71,78% | 71,98% | 61,30% | 62,03% |
+| Macro F1 | 0,3949 | 0,3820 | 0,2908 | 0,2793 |
+| Event recall | 0,6233 | 0,6016 | 0,7209 | 0,7236 |
+| Event recall, mode peringatan | 0,7778 | 0,7615 | 0,8320 | 0,8835 |
+| Alarm palsu, mode peringatan (menit per jam) | 13,16 | 12,26 | 16,05 | 18,66 |
+| mAP@50 pada COCO | 0,2220 | 0,2163 | 0,3684 | 0,3684 |
 
-Attention tidak terpilih karena Macro F1 validation lebih rendah. Rancangan YOLO26n tahap 5 pada dasarnya sama dengan tahap 4, sehingga selisih pada test bukan bukti peningkatan. Hasil terbaru yang dipakai sebagai acuan tetap tahap 4.
+Attention tidak terpilih pada kedua metode karena Macro F1 validation lebih rendah. Rancangan yang dilatih pada tahap 5 pada dasarnya sama dengan tahap 4, sehingga selisih pada test bukan bukti peningkatan. Hasil acuan tetap tahap 4.
 
 ## Ringkasan hasil tahap 2
 
@@ -78,6 +80,7 @@ Model classification FP32 RGB + Sobel menjadi acuan kualitas sebelum kompresi. F
 | [`examwatch-lite-detection-kaggle-3.ipynb`](examwatch-lite-detection-kaggle-3.ipynb) | Detection tahap 3: YOLO26n dari bobot acak dan MLP perilaku. |
 | [`examwatch-lite-kaggle-4.ipynb`](examwatch-lite-kaggle-4.ipynb) | Classification tahap 4: CNN belajar dari COCO, lalu OEP. Bounding box ditebak per sel. |
 | [`examwatch-lite-detection-kaggle-4.ipynb`](examwatch-lite-detection-kaggle-4.ipynb) | Detection tahap 4: YOLO26n dan MLP dengan data dan metrik yang sama seperti CNN tahap 4. |
+| [`examwatch-lite-kaggle-5.ipynb`](examwatch-lite-kaggle-5.ipynb) | Classification tahap 5: uji attention pada CNN. Rancangan lama tetap terpilih. |
 | [`examwatch-lite-detection-kaggle-5.ipynb`](examwatch-lite-detection-kaggle-5.ipynb) | Detection tahap 5: uji attention pada YOLO26n. Rancangan lama tetap terpilih. |
 
 Angka pada bagian Hasil terbaru berasal dari tahap 4.
@@ -86,6 +89,7 @@ Angka pada bagian Hasil terbaru berasal dari tahap 4.
 
 | Eksperimen | Notebook | Artefak hasil | Versi Kaggle yang diperiksa | Waktu eksekusi notebook |
 |---|---|---|---|---|
+| Classification tahap 5 | [ExamWatch-Lite](https://www.kaggle.com/code/deanfebrio/examwatch-lite) (privat) | `hasil_cnn.zip` | 36 | - |
 | Detection tahap 5 | [ExamWatch-Lite-Detection](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection) (privat) | `hasil_yolo.zip` | 10 | - |
 | Classification tahap 4 | [ExamWatch-Lite](https://www.kaggle.com/code/deanfebrio/examwatch-lite) (privat) | `hasil_cnn.zip` | 35 | - |
 | Detection tahap 4 | [ExamWatch-Lite-Detection](https://www.kaggle.com/code/deanfebrio/examwatch-lite-detection) (privat) | `hasil_yolo.zip` | 9 | - |
