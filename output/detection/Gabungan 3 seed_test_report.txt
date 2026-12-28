@@ -1,0 +1,12 @@
+                        precision    recall  f1-score   support
+
+       0: Luar anotasi     0.8174    0.8903    0.8523      4586
+       1: Buku/catatan     0.5017    0.4589    0.4793       316
+         2: Percakapan     0.6600    0.3838    0.4854      1123
+           3: Internet     0.4398    0.6386    0.5209       166
+             5: Ponsel     0.0000    0.0000    0.0000        25
+6: Belum terverifikasi     0.0306    0.0492    0.0377        61
+
+              accuracy                         0.7596      6277
+             macro avg     0.4083    0.4035    0.3959      6277
+          weighted avg     0.7525    0.7596    0.7478      6277

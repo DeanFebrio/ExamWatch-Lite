@@ -1,0 +1,6 @@
+
+path: /tmp/coco_yolo
+train: images/train
+val: images/validation
+test: images/test
+names: ['person', 'book', 'cell phone', 'tv']
